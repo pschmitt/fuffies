@@ -1,0 +1,36 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from fuffies.sources.homeassistant import HomeAssistant
+
+
+def at(day, hour=12):
+    return int(datetime(2026, 11, day, hour, tzinfo=UTC).timestamp())
+
+
+def wallet(balance, payments):
+    notes = []
+    state = {"state": balance, "attributes": {
+        "friendly_name": "Coins", "unit_of_measurement": "XMR", "transactions": payments}}
+    return HomeAssistant.wallet(None, "sensor.coins", state, notes), notes
+
+
+def test_all_payments_listed():
+    found, notes = wallet("1.39", [
+        {"type": "in", "txid": "a", "amount": 2, "timestamp": at(3)},
+        {"type": "out", "txid": "b", "amount": 0.6, "fee": 0.01, "timestamp": at(4)},
+        {"type": "pool", "txid": "c", "amount": 9, "timestamp": at(5)}])
+    assert [(r.day.day, r.amount, r.ref) for r in found.rows] == [(3, 2, "a"), (4, Decimal("-0.61"), "b")]
+    assert (found.units, found.currency, notes) == (Decimal("1.39"), "XMR", [])
+
+
+def test_a_cut_list_loses_its_oldest_day():
+    found, _ = wallet("50", [
+        {"type": "in", "txid": "a", "amount": 1, "timestamp": at(3)},
+        {"type": "in", "txid": "b", "amount": 1, "timestamp": at(4)}])
+    assert [r.ref for r in found.rows] == ["b"]
+
+
+def test_a_wallet_out_of_reach_is_said_not_zero():
+    found, notes = wallet("unavailable", [])
+    assert found is None and notes == ["Coins is unavailable."]
