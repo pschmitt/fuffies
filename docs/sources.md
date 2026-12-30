@@ -70,8 +70,8 @@ services.fuffies = {
       name = "Home Assistant";
       url = "http://homeassistant.local:8123";
       token.file = "/run/secrets/home-assistant";
-      entities = [ "sensor.checking_balance" ];
-      accounts."DE89370400440532013000" = "Assets:Bank:Checking";
+      # the account can be named here, or picked in the app
+      entities = [ "sensor.checking_balance = Assets:Bank:Checking" ];
     }
   ];
   ai = {

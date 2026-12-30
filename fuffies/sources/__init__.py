@@ -43,6 +43,7 @@ class Statement:
     balance: Decimal | None = None  # of booked rows
     balance_day: date | None = None  # the balance is of the end of this day; None: now
     currency: str = "EUR"
+    account: str = ""  # of the ledger, if the user's settings name it
 
 
 @dataclass

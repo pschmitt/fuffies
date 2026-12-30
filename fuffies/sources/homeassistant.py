@@ -36,14 +36,17 @@ class HomeAssistant(Source):
     fields = (
         Field("url", "Address", hint="http://homeassistant.local:8123"),
         Field("token", "Access token", "secret"),
-        Field("entities", "Balance sensors", "lines", "One per line, like sensor.checking_balance"),
+        Field("entities", "Balance sensors", "lines",
+              "One per line, like sensor.checking_balance. You can name the account of your ledger too: "
+              "sensor.checking_balance = Assets:Bank:Checking"),
     )
 
     def fetch(self, since, answer=None):
         found, notes = Found(), []
         with httpx.Client(base_url=self.config["url"].rstrip("/"), timeout=30,
                           headers={"Authorization": f"Bearer {self.config['token']}"}) as client:
-            for entity in self.config["entities"].split():
+            for line in filter(str.strip, self.config["entities"].splitlines()):
+                entity, _, account = map(str.strip, line.partition("="))
                 try:
                     answer = client.get(f"/api/states/{entity}")
                 except httpx.HTTPError as error:
@@ -56,6 +59,7 @@ class HomeAssistant(Source):
                 answer.raise_for_status()
                 statement = self.statement(entity, answer.json(), notes)
                 if statement:
+                    statement.account = account
                     found.statements.append(statement)
         found.note = " ".join(notes)
         return found

@@ -107,7 +107,7 @@ def test_source_of_the_configuration_file(start, assistant, tmp_path, monkeypatc
     (tmp_path / "token").write_text("secret-token\n")
     (tmp_path / "sources.toml").write_text(
         f'[[source]]\nkind = "homeassistant"\nname = "House"\nurl = "{assistant}"\ntoken.file = "$PLACE/token"\n'
-        f'entities = ["sensor.checking"]\naccounts.{IBAN} = "Assets:Bank:Checking"\n')
+        f'entities = ["sensor.checking = Assets:Bank:Checking"]\n')
     monkeypatch.setenv("PLACE", str(tmp_path))
     monkeypatch.setenv("FUFFIES_SOURCES", str(tmp_path / "sources.toml"))
     for _ in range(2):  # the second start finds it again
