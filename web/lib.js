@@ -68,7 +68,8 @@ const ANSWERS = 'answers';
 /** Filled in by offline.js: away, ready(), read(path), write(path, method, body), failed(), forget(all). */
 export const local = { away: false };
 
-export async function call(path, { method = 'GET', body, signal, wait = true } = {}) {
+/** `body` goes as JSON, `file` as it is. */
+export async function call(path, { method = 'GET', body, file, signal, wait = true } = {}) {
   const read = method === 'GET';
   const here = async () => (read ? local.read?.(path) : wait ? local.write?.(path, method, body) : undefined);
   const lost = async () => {
@@ -83,7 +84,7 @@ export async function call(path, { method = 'GET', body, signal, wait = true } =
     const limits = [signal, local.ready?.() && (read || method === 'PATCH') && AbortSignal.timeout(6000)].filter(Boolean);
     response = await fetch(`${BASE}/api/v1${path}`, {
       method, signal: limits.length ? AbortSignal.any(limits) : undefined,
-      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: file || (body && JSON.stringify(body)),
     });
     if (response.status >= 502 && response.status <= 504) throw new Away();
   } catch (error) {

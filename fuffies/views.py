@@ -5,13 +5,15 @@ import csv
 import io
 import statistics
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
+from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
+from .logos import could_be_person, payees
 from .patterns import Guess, payee_key, recurring
 
 NOTE = 50
@@ -27,6 +29,8 @@ class Decisions:
     limits: dict = field(default_factory=dict)
     goals: list = field(default_factory=list)
     allowance: float | None = None
+    contacts: list = field(default_factory=list)
+    accounts: dict = field(default_factory=dict)  # ledger account -> name, logo, picture
 
 
 @dataclass
@@ -38,6 +42,7 @@ class Live:
     wallets: list = field(default_factory=list)
     prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
     openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
+    ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
 
 
 def shift(month, by):
@@ -59,11 +64,13 @@ def ranked(amounts, name):
 
 
 class Views:
-    def __init__(self, ledger: Ledger, decided: Decisions | None = None, live: Live | None = None, today=None):
+    def __init__(self, ledger: Ledger, decided: Decisions | None = None, live: Live | None = None, today=None,
+                 logos=None):
         self.ledger, self.decided, self.live = ledger, decided or Decisions(), live or Live()
         self.today = today or date.today()
         self.month = self.today.strftime("%Y-%m")
-        self.origin = {}
+        self.origin, self.contacts = {}, {}  # by booking
+        self.book = Book(self.decided.contacts, self.decided.accounts, logos)
         self.bookings = [self._apply(b) for b in [*ledger.bookings, *self.live.bookings]]
         self.bookings.sort(key=lambda b: (b.day, b.order), reverse=True)
         self.by_id = {b.id: b for b in self.bookings}
@@ -87,11 +94,23 @@ class Views:
         """Every id a booking has had: a choice made while it was provisional stays."""
         return [booking.id, *(booking.was or "").split(), *(self.live.was.get(booking.id) or "").split()]
 
+    def iban_of(self, booking):
+        return booking.iban or self.live.ibans.get(booking.id, "")
+
+    def name_of(self, booking):
+        contact = self.contacts.get(booking.id)
+        return contact["name"] if contact else booking.payee or booking.note or "No name"
+
     def _apply(self, booking):
+        contact = self.book.find(booking.payee or booking.note, self.iban_of(booking))
+        if contact:
+            self.contacts[booking.id] = contact
         if booking.kind not in ("expense", "income") or not booking.splits:
             return booking
         chosen = next((self.decided.choices[i] for i in self.names_of(booking) if i in self.decided.choices), None)
         category = chosen or self.decided.rules.get((booking.kind, payee_key(booking.payee)))
+        if category is None and contact:
+            category = self.decided.rules.get((booking.kind, f"contact:{contact['id']}"))
         if category is None:
             return booking
         self.origin[booking.id] = "you" if chosen else "rule"
@@ -192,7 +211,8 @@ class Views:
     def fixed(self):
         """Regular payments and income, the biggest per year first."""
         def show(r):
-            return {**{k: r[k] for k in ("key", "payee", "kind", "every", "count")},
+            who = self.who(r["booking"])
+            return {**{k: r[k] for k in ("key", "kind", "every", "count")}, **who,
                     **{k: r[k].isoformat() for k in ("last", "next", "since")},
                     "amount": euro(r["amount"]), "perYear": euro(r["perYear"]),
                     "before": euro(r["before"]) if r["before"] else None,
@@ -292,6 +312,7 @@ class Views:
             rows = self.holdings(account) if account in self.ledger.positions else []
             out.append({
                 "id": account, "bank": spaced(parts[0]), "name": spaced(":".join(parts[1:]) or parts[0]),
+                **self.look(account),
                 "shared": is_shared(account), "atCost": any(h[0] != BASE and h[3] is None for h in rows),
                 "invested": account in self.ledger.holding_accounts, "holdings": held(rows),
                 "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
@@ -301,10 +322,53 @@ class Views:
             price, day = self.price(w["currency"])
             units, value = w["days"][-1][1], self.wallet_value(w)
             out.append({
-                "id": w["id"], "bank": w["name"], "name": w["name"], "shared": False, "atCost": False, "invested": True,
+                **self.look(w["id"], w["name"]), "id": w["id"], "bank": w["name"], "name": w["name"],
+                "shared": False, "atCost": False, "invested": True,
                 "holdings": held([(w["currency"], units, None, price, day, value)]), "balance": euro(value),
                 "closed": False, "pending": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
         return out
+
+    def look(self, account, wallet=None):
+        """How an account is called and shown."""
+        own = self.decided.accounts.get(account, {})
+        parts = [p for p in account.split(":")[1:] if p != "Joint"]
+        bank, name = spaced(parts[0]), spaced(":".join(parts[1:]))
+        return {"title": own.get("name") or wallet or (f"{bank} {name}" if name and name != bank else bank),
+                "given": own.get("name") or None, "logo": own.get("logo", ""), "picture": bool(own.get("picture")),
+                "icon": self.book.account_icon(account, "" if wallet else bank)}
+
+    # --- contacts ----------------------------------------------------------
+
+    def who(self, b):
+        """The other side of a booking. `bankName` is what the bank calls it."""
+        contact, name = self.contacts.get(b.id), self.name_of(b)
+        return {"payee": name, "bankName": b.payee, "contact": contact["id"] if contact else None,
+                "icon": self.book.icon(b.payee, contact)}
+
+    def contact_list(self):
+        """Every contact with what it has, and the names no logo is looked for."""
+        count, last = Counter(), {}
+        for b in self.bookings:
+            if contact := self.contacts.get(b.id):
+                count[contact["id"]] += 1
+                last.setdefault(contact["id"], b.day.isoformat())
+        logos = self.book.logos
+        unsure = sorted(payees(self)[1].items(), key=lambda n: -n[1][0]) if logos and logos.looks else []
+        return {"logos": bool(logos and logos.shows), "search": bool(logos and logos.looks), "contacts": [
+            {**c, "picture": bool(c["picture"]), "icon": self.book.icon(c["name"], c), "bookings": count[c["id"]],
+             "last": last.get(c["id"])} for c in self.decided.contacts],
+            "unsure": [{"name": name, "bookings": seen[0]} for name, seen in unsure[:100]]}
+
+    def preview(self, matches, number=None):
+        """What a contact with these matches gets, before it is saved."""
+        book = Book([{"id": 0, "matches": matches}])
+        hits = [b for b in self.bookings if book.find(b.payee or b.note, self.iban_of(b))]
+        names = Counter(b.payee or b.note for b in hits)
+        keys = {(m["kind"], match_key(m["kind"], m["value"])) for m in matches}
+        others = [c["name"] for c in self.decided.contacts if c["id"] != number
+                  and keys & {(m["kind"], match_key(m["kind"], m["value"])) for m in c["matches"]}]
+        return {"bookings": len(hits), "names": [n for n, _ in names.most_common(6)], "allNames": len(names),
+                "takenFrom": others}
 
     # --- bookings ----------------------------------------------------------
 
@@ -324,18 +388,22 @@ class Views:
     def as_json(self, b):
         category = self.main_category(b)
         return {
-            "id": b.id, "date": b.day.isoformat(), "payee": b.payee or b.note or "No name", "note": b.note,
+            "id": b.id, "date": b.day.isoformat(), **self.who(b), "note": b.note,
             "kind": b.kind, "amount": euro(b.amount), "shared": b.shared, "accounts": b.accounts,
             "category": category, "categoryName": self.category_name(category) if category else None,
             "changed": self.origin.get(b.id), "pending": b.pending, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()}}
 
-    def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False):
+    def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,
+             contact=None):
         words = text.lower().split()
         for b in self.by_month.get(month, ()) if month else self.bookings:
             if scope and b.shared != (scope == "shared"):
                 continue
             if kind and b.kind != kind:
+                continue
+            who = self.contacts.get(b.id)
+            if contact is not None and (who is None or who["id"] != contact):
                 continue
             if account and account not in b.accounts:
                 continue
@@ -348,7 +416,8 @@ class Views:
                 continue
             if words:
                 amount = f"{abs(b.amount):.2f}"
-                hay = f"{b.payee} {b.note} {amount} {amount.replace('.', ',')}".lower()
+                known = who["name"] if who else ""
+                hay = f"{b.payee} {known} {b.note} {amount} {amount.replace('.', ',')}".lower()
                 if not all(word in hay for word in words):
                     continue
             yield b
@@ -388,25 +457,40 @@ class Views:
             return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
         out = io.StringIO()
         rows = csv.writer(out)
-        rows.writerow(["date", "amount", "currency", "payee", "note", "kind", "category", "shared", "accounts", "id"])
+        rows.writerow(["date", "amount", "currency", "payee", "note", "kind", "category", "shared", "accounts", "id",
+                       "bank_name"])
         for b in self.find(**filters):
-            rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(b.payee), safe(b.note), b.kind,
-                           self.main_category(b) or "", "yes" if b.shared else "", " ".join(b.accounts), b.id])
+            rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(self.name_of(b) if b.id in self.contacts else b.payee),
+                           safe(b.note), b.kind,
+                           self.main_category(b) or "", "yes" if b.shared else "", " ".join(b.accounts), b.id,
+                           safe(b.payee)])
         return out.getvalue()
 
     def same_payee(self, booking):
+        if contact := self.contacts.get(booking.id):
+            return [b for b in self.bookings if b.kind == booking.kind and self.contacts.get(b.id) is contact]
         key = payee_key(booking.payee)
         return [b for b in self.bookings if b.kind == booking.kind and payee_key(b.payee) == key]
+
+    def rule_keys(self, booking):
+        """What a rule for all from here is stored under: every name of theirs, and the contact for new names."""
+        contact = self.contacts.get(booking.id)
+        keys = {payee_key(b.payee) for b in self.same_payee(booking)} if contact else {payee_key(booking.payee)}
+        return sorted(keys - {""}) + ([f"contact:{contact['id']}"] if contact else [])
 
     @cached_property
     def guesser(self):
         return Guess(self.bookings, self.main_category)
 
     def details(self, b):
-        same = self.same_payee(b) if payee_key(b.payee) else [b]
+        same = self.same_payee(b) if payee_key(b.payee) or b.id in self.contacts else [b]
         year = [x for x in same if x.day.year == b.day.year]
         known = self.ledger.categories.get(b.kind, ())
-        return {**self.as_json(b), "samePayee": len(same), "sameYear": len(year),
+        return {**self.as_json(b), "iban": self.iban_of(b) or None,
+                "maybePerson": could_be_person(b.payee or b.note, b.note), "samePayee": len(same),
+                "accountList": [{"id": a, **{k: v for k, v in self.look(a).items() if k in ("title", "icon")}}
+                                for a in b.accounts],
+                "sameYear": len(year),
                 "sameYearSum": euro(total(x.amount for x in year)),
                 "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
                 if self.is_open(b) else [],

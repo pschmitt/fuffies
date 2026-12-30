@@ -106,11 +106,11 @@ function place(source, stream, accounts, again) {
     const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
     save(`Assets:${word || 'Bank'}:Account`);
   } }, h('option', { value: '' }, 'Which account is this?'),
-  other.map((a) => h('option', { value: a.id, selected: a.id === stream.account }, a.shared ? `${a.name}, shared` : a.name)),
+  other.map((a) => h('option', { value: a.id, selected: a.id === stream.account }, a.shared ? `${a.title}, shared` : a.title)),
   stream.account && !other.some((a) => a.id === stream.account) && h('option', { value: stream.account, selected: true }, stream.account),
   h('option', { value: 'new' }, 'A new account'), h('option', { value: 'none', selected: stream.account === '' }, 'Leave it out'));
   const hint = stream.suggest && accounts.find((a) => a.id === stream.suggest);
-  return [select, stream.account === null && hint && h('button', { class: 'more', onclick: () => save(hint.id) }, `It looks like ${hint.name}`)];
+  return [select, stream.account === null && hint && h('button', { class: 'more', onclick: () => save(hint.id) }, `It looks like ${hint.title}`)];
 }
 
 function verdict(stream) {

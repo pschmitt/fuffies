@@ -252,7 +252,7 @@ class Feed:
         kinds = {s["id"]: s["kind"] for s in self.sources()}
         streams = self.streams()
         links = dict(self._read("SELECT booking, live FROM links"))
-        reports, fresh, wallets, openings = {}, [], [], {}
+        reports, fresh, wallets, openings, ibans = {}, [], [], {}, {}
         accounts = defaultdict(list)
         for s in streams:
             if s["wallet"]:
@@ -262,7 +262,7 @@ class Feed:
                 accounts[s["account"]].append(s)
         for account, group in accounts.items():
             group.sort(key=lambda s: (kinds.get(s["source"]) not in DOCUMENTS, s["source"]))
-            shown = self._account(ledger, account, group, links, reports)
+            shown = self._account(ledger, account, group, links, reports, ibans)
             fresh += [(account, row) for row in shown]
             if account not in ledger.positions:
                 openings[account] = self._opening(group, shown)
@@ -272,7 +272,8 @@ class Feed:
         latest = {}
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
-        live = Live(bookings=bookings, was=links, wallets=wallets, prices=latest, openings=openings)
+        live = Live(bookings=bookings, was=links, wallets=wallets, prices=latest, openings=openings,
+                    ibans=ibans)
         return Overlay(live, reports)
 
     def _remember(self, names):
@@ -299,7 +300,7 @@ class Feed:
         return s["balance"] - sum((r.amount for r in shown if not r.pending
                                    and (s["balance_day"] is None or r.day <= s["balance_day"])), ZERO)
 
-    def _account(self, ledger, account, group, links, reports):
+    def _account(self, ledger, account, group, links, reports, ibans):
         """Rows of one account that no better list has."""
         moves = ledger.moves.get(account, [])
         by_id = {b.id: (b, number) for b, number in moves}
@@ -350,6 +351,8 @@ class Feed:
             reports[s["source"], s["key"]] = Report(
                 len(fresh) + len(split), len(without(left, split)), gap(split), ledger_total)
             for r, other in same + [(r, o) for r, o in doubtful if not any(r is x for x in split)]:
+                if isinstance(other, Booking) and r.iban:
+                    ibans[other.id] = r.iban
                 if isinstance(other, Booking) and r.shown and links.get(other.id) != r.id:
                     links[other.id] = r.id
                     self._write("INSERT OR REPLACE INTO links VALUES (?, ?)", other.id, r.id)
@@ -390,7 +393,8 @@ class Feed:
     @staticmethod
     def _booking(account, row, other, twin, usual, ledger):
         shared, order = is_shared(account), 10**9
-        common = {"id": row.id, "day": row.day, "payee": row.payee, "note": row.note, "order": order, "pending": True}
+        common = {"id": row.id, "day": row.day, "payee": row.payee, "note": row.note, "order": order, "pending": True,
+                  "iban": row.iban}
         effect = {account: row.amount, **({other: twin.amount} if twin is not None else {})}
         if other is not None:
             sides = [account, other] if row.amount < 0 else [other, account]

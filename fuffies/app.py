@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -21,12 +22,15 @@ from starlette.routing import Route
 
 from . import __version__
 from .auth import FLOW, FLOW_SECONDS, SESSION, Auth, ingress
+from .contacts import KINDS, logo_of, match_key
 from .feed import Feed, Overlay, suggest
 from .inbox import LARGEST, Inbox
 from .ledger import Ledger
+from .logos import Logos
 from .openapi import document
-from .patterns import payee_key
 from .pay import clean_iban, transfer
+from .pictures import LARGEST as LARGEST_PICTURE
+from .pictures import square
 from .runner import FILES, Runner
 from .sources import Failed
 from .store import SESSION_DAYS, Store
@@ -35,7 +39,7 @@ from .views import SHARED_CATEGORY, Live, Views
 log = logging.getLogger("fuffies")
 MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])$")
 WEB = Path(os.environ.get("FUFFIES_WEB", Path(__file__).resolve().parent.parent / "web"))
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:{logos}; "
        "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; "
        "frame-ancestors 'none'")
 mimetypes.add_type("font/woff2", ".woff2")
@@ -51,8 +55,8 @@ class Problem(Exception):
 class State:
     """Keeps the ledger in memory and every computed answer until something changes."""
 
-    def __init__(self, path, store, feed):
-        self.path, self.store, self.feed = Path(path), store, feed
+    def __init__(self, path, store, feed, logos):
+        self.path, self.store, self.feed, self.logos, self.logos_seen = Path(path), store, feed, logos, 0
         self.ledger = self.views = self.stamp = None
         self.key, self.answers = None, {}
         self.overlay = Overlay(Live())
@@ -81,8 +85,11 @@ class State:
             async with self.lock:
                 if key != self.key:
                     self.overlay = await run_in_threadpool(self.feed.overlay, self.ledger)
-                    self.views = await run_in_threadpool(Views, self.ledger, self.store.decided(), self.overlay.live)
+                    self.views = await run_in_threadpool(
+                        Views, self.ledger, self.store.decided(), self.overlay.live, logos=self.logos)
                     self.key, self.answers = key, {}
+        if self.logos.version != self.logos_seen:  # only the icons are new, no number changed
+            self.logos_seen, self.answers = self.logos.version, {}
         return self.views
 
     async def watch(self):
@@ -104,7 +111,8 @@ def month_of(request, default=None):
 
 def number(request, name, default, low, high):
     try:
-        return min(max(int(request.query_params.get(name, default)), low), high)
+        given = request.query_params.get(name, default)
+        return None if given is None else min(max(int(given), low), high)
     except ValueError:
         raise Problem(400, f"{name} must be a number") from None
 
@@ -141,7 +149,7 @@ def filters(request):
         raise Problem(400, "scope must be own or shared")
     return {"text": q.get("q", "")[:100], "month": month_of(request), "category": q.get("category"),
             "account": q.get("account"), "scope": q.get("scope"), "kind": q.get("kind"),
-            "only_open": q.get("open") == "1"}
+            "contact": number(request, "contact", None, 0, 10**9), "only_open": q.get("open") == "1"}
 
 
 def get_bookings(request, views):
@@ -185,17 +193,26 @@ async def patch_booking(request):
     category = data.get("category")
     if category is not None and category not in views.ledger.categories[booking.kind]:
         raise Problem(400, "unknown category")
+    before = {}
     if data.get("always"):
-        key = payee_key(booking.payee)
-        if not key:
+        keys, old = views.rule_keys(booking), data.get("before")
+        if not keys:
             raise Problem(409, "this booking names nobody")
-        state.store.set_rule(booking.kind, key, category)
+        old = old if isinstance(old, dict) else {}
+        if any(c is not None and c not in views.ledger.categories[booking.kind] for c in old.values()):
+            raise Problem(400, "unknown category")
+        rules = state.store.rules()
+        with state.store.together():
+            for key in keys:
+                before[key] = rules.get((booking.kind, key))
+                state.store.set_rule(booking.kind, key, old.get(key, category))
     for name in views.names_of(booking):
         state.store.choose(name, None)
     if category is not None and not data.get("always"):
         state.store.choose(booking.id, category)
     views = await state.current()
-    return JSONResponse(views.as_json(views.by_id[booking.id]))
+    # `before` undoes a rule for several names at once.
+    return JSONResponse({**views.as_json(views.by_id[booking.id]), **({"before": before} if before else {})})
 
 
 def euros(value, what, optional=False):
@@ -213,7 +230,9 @@ async def settings(request):
         if "allowance" in data:
             store.set_setting("allowance", euros(data["allowance"], "allowance", optional=True))
     value = store.setting("allowance")
-    rules = [{"kind": k, "payee": p, "category": c} for (k, p), c in sorted(store.rules().items())]
+    names = {f"contact:{c['id']}": c["name"] for c in store.contacts()}
+    rules = [{"kind": k, "payee": p, "category": c, "name": names.get(p, p)}
+             for (k, p), c in sorted(store.rules().items())]
     return JSONResponse({"allowance": float(value) if value else None, "rules": rules})
 
 
@@ -253,7 +272,19 @@ async def drop_goal(request):
 # --- paying ----------------------------------------------------------------
 
 async def recipients(request):
-    return JSONResponse(request.app.state.data.store.recipients())
+    """People paid before, then contacts with an IBAN."""
+    state = request.app.state.data
+    book = (await state.current()).book
+    known = state.store.recipients()
+    ibans = {r["iban"] for r in known}
+    known += [{"iban": iban, "name": c["name"]} for iban, c in book.ibans.items() if iban not in ibans]
+    out = []
+    for r in known:
+        contact = book.find(r["name"], r["iban"])
+        # Whom one pays by hand is mostly a person: no logo by the name alone.
+        out.append({**r, "contact": contact["id"] if contact else None,
+                    "icon": book.icon(contact["name"], contact) if contact else None})
+    return JSONResponse(out)
 
 
 async def forget_recipient(request):
@@ -282,25 +313,141 @@ async def uploads(request):
         return JSONResponse({"enabled": inbox.folder is not None, "files": await run_in_threadpool(inbox.list)})
     if inbox.folder is None:
         raise Problem(409, "this server takes no files")
-    content = bytearray()
-    async for part in request.stream():
-        content += part
-        if len(content) > LARGEST:
-            raise Problem(413, "the file is larger than 25 MB")
+    content = await upload(request, LARGEST, "the file is larger than 25 MB")
     try:
-        name = await run_in_threadpool(inbox.add, request.query_params.get("name", ""), bytes(content))
+        name = await run_in_threadpool(inbox.add, request.query_params.get("name", ""), content)
     except ValueError as error:
         raise Problem(400, str(error)) from None
     request.app.state.runner.wake.set()
     return JSONResponse({"id": name}, 201)
 
 
-# --- sources ---------------------------------------------------------------
-
 def person(request):
     if request.scope["fuffies.right"] != "person":
         raise Problem(403, "sign in to change this")
 
+
+# --- contacts and pictures -------------------------------------------------
+
+def matches_from(data):
+    given = data.get("matches") or []
+    if not isinstance(given, list) or len(given) > 100 or not all(isinstance(m, dict) for m in given):
+        raise Problem(400, "matches must be a list of kind and value")
+    out = {}
+    for m in given:
+        kind, value = str(m.get("kind")), " ".join(str(m.get("value") or "").split())[:140]
+        try:
+            key = match_key(kind, value)
+        except ValueError as error:
+            raise Problem(400, f"{value or 'an empty match'}: {error}") from None
+        out[kind, key] = {"kind": kind, "value": key if kind == "iban" else value}
+    return list(out.values())
+
+
+def logo_from(data):
+    try:
+        return logo_of(data.get("logo"))
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+
+
+def contact_of(request):
+    contact = next((c for c in request.app.state.data.store.contacts() if c["id"] == request.path_params["id"]), None)
+    if contact is None:
+        raise Problem(404, "no such contact")
+    return contact
+
+
+async def save_contact(request):
+    person(request)
+    store, data = request.app.state.data.store, await body_of(request)
+    number = contact_of(request)["id"] if "id" in request.path_params else None
+    name, kind = " ".join(str(data.get("name") or "").split())[:80], data.get("kind") or KINDS[0]
+    if not name:
+        raise Problem(400, "the contact needs a name")
+    if kind not in KINDS:
+        raise Problem(400, "a contact is a company, a person or own")
+    saved = store.save_contact(number, name, kind, logo_from(data), matches_from(data))
+    return JSONResponse({"id": saved}, 200 if number else 201)
+
+
+async def drop_contact(request):
+    person(request)
+    request.app.state.data.store.drop_contact(contact_of(request)["id"])
+    return Response(status_code=204)
+
+
+async def preview_contact(request):
+    data = await body_of(request)
+    views, matches = await request.app.state.data.current(), matches_from(data)
+    return JSONResponse(await run_in_threadpool(views.preview, matches, data.get("id")))
+
+
+async def upload(request, longest, message):
+    content = bytearray()
+    async for part in request.stream():
+        content += part
+        if len(content) > longest:
+            raise Problem(413, message)
+    return bytes(content)
+
+
+async def picture_from(request, crop=True):
+    """The uploaded picture, made small and clean; None to remove it."""
+    person(request)
+    if request.method == "DELETE":
+        return None
+    content = await upload(request, LARGEST_PICTURE, "the picture is larger than 10 MB")
+    try:
+        return await run_in_threadpool(square, content, crop)
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+
+
+async def contact_picture(request):
+    person(request)
+    contact = contact_of(request)
+    picture = await picture_from(request, contact["kind"] != "company")
+    request.app.state.data.store.set_contact_picture(contact["id"], picture)
+    return Response(status_code=204)
+
+
+async def account_of(request):
+    person(request)
+    views, account = await request.app.state.data.current(), request.path_params["id"]
+    if account not in views.account_names and account not in [w["id"] for w in views.live.wallets]:
+        raise Problem(404, "no such account")
+    return account
+
+
+async def change_account(request):
+    account, data = await account_of(request), await body_of(request)
+    name = " ".join(str(data.get("name") or "").split())[:80]
+    request.app.state.data.store.set_look(account, name, logo_from(data))
+    return Response(status_code=204)
+
+
+async def account_picture(request):
+    account = await account_of(request)
+    request.app.state.data.store.set_account_picture(account, await picture_from(request, crop=False))
+    return Response(status_code=204)
+
+
+async def my_picture(request):
+    picture = await picture_from(request)
+    request.app.state.data.store.set_portrait(request.scope["fuffies.subject"], picture)
+    return Response(status_code=204)
+
+
+async def get_picture(request):
+    content = await run_in_threadpool(request.app.state.data.store.picture, request.path_params["name"])
+    if content is None:
+        raise Problem(404, "no such picture")
+    return Response(content, media_type="image/webp",
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+# --- sources ---------------------------------------------------------------
 
 def source_of(request):
     source = request.app.state.data.feed.source(request.path_params["id"])
@@ -444,7 +591,10 @@ async def delete_rule(request):
 
 async def me(request):
     right = request.scope["fuffies.right"]
+    subject = request.scope["fuffies.subject"]
+    picture = request.app.state.data.store.portrait(subject) if subject else None
     return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__,
+                         "icon": f"/api/v1/pictures/{picture}" if picture else None,
                          "writes": right != "read", "ingress": bool(ingress(request))})
 
 
@@ -470,11 +620,12 @@ async def login(request):
 
 async def callback(request):
     try:
-        token = await request.app.state.auth.finish(request)
+        token, subject, picture = await request.app.state.auth.finish(request)
     except ValueError as error:
         log.warning("sign-in failed: %s", error)
         return RedirectResponse("/?signin=failed", 303)
-    answer = RedirectResponse("/", 303)
+    portrait = BackgroundTask(request.app.state.auth.fetch_portrait, subject, picture) if picture else None
+    answer = RedirectResponse("/", 303, background=portrait)
     answer.set_cookie(SESSION, token, max_age=SESSION_DAYS * 86400, samesite="lax", **COOKIE)
     answer.delete_cookie(FLOW, **COOKIE)
     return answer
@@ -545,7 +696,9 @@ class Guard:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Request(scope)
-        csp = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if ingress(request) else CSP
+        csp = scope["app"].state.csp
+        if ingress(request):
+            csp = csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
@@ -566,7 +719,7 @@ class Guard:
                   and request.headers.get("sec-fetch-site", "same-origin") != "same-origin"):
                 answer = JSONResponse({"error": "wrong origin"}, 403)
             else:
-                scope["fuffies.user"], scope["fuffies.right"] = user
+                scope["fuffies.user"], scope["fuffies.right"], scope["fuffies.subject"] = user
         await (answer or self.app)(scope, receive, send_with_headers)
 
 
@@ -581,10 +734,13 @@ def secret(name):
 
 def create_app(ledger=None, database=None, auth=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs addresses, and they can hold a name or a key
     env = os.environ
     store = Store(database or env.get("FUFFIES_DATABASE", "fuffies.sqlite"))
     feed = Feed(store)
-    state = State(ledger or env.get("FUFFIES_LEDGER", "main.beancount"), store, feed)
+    logos = Logos(store, key=secret("FUFFIES_LOGO_DEV_KEY_FILE"), secret=secret("FUFFIES_LOGO_DEV_SECRET_FILE"),
+                  brandfetch=secret("FUFFIES_BRANDFETCH_ID_FILE"))
+    state = State(ledger or env.get("FUFFIES_LEDGER", "main.beancount"), store, feed, logos)
     inbox, hosts = Inbox(env.get("FUFFIES_INBOX")), env.get("FUFFIES_HOSTS", "").split()
     auth = auth or Auth(
         store, issuer=env.get("FUFFIES_OIDC_ISSUER"), client_id=env.get("FUFFIES_OIDC_CLIENT", "fuffies"),
@@ -597,7 +753,8 @@ def create_app(ledger=None, database=None, auth=None):
         await state.current()
         address = f"https://{hosts[0]}" if hosts else None
         app.state.runner = Runner(feed, state, inbox, env.get("FUFFIES_SOURCES"), address)
-        tasks = [asyncio.create_task(state.watch()), asyncio.create_task(app.state.runner.loop())]
+        tasks = [asyncio.create_task(state.watch()), asyncio.create_task(app.state.runner.loop()),
+                 asyncio.create_task(logos.loop(state.current))]
         yield
         app.state.runner.close()
         for task in tasks:
@@ -612,6 +769,15 @@ def create_app(ledger=None, database=None, auth=None):
             lambda r, v: v.months(number(r, "count", 12, 1, 240), month_of(r), r.query_params.get("category")))),
         Route(f"{api}/wealth", cached(lambda r, v: v.wealth(month_of(r)))),
         Route(f"{api}/accounts", cached(lambda r, v: v.accounts())),
+        Route(f"{api}/accounts/{{id}}", change_account, methods=["PUT"]),
+        Route(f"{api}/accounts/{{id}}/picture", account_picture, methods=["PUT", "DELETE"]),
+        Route(f"{api}/contacts", save_contact, methods=["POST"]),
+        Route(f"{api}/contacts", cached(lambda r, v: v.contact_list())),
+        Route(f"{api}/contacts/preview", preview_contact, methods=["POST"]),
+        Route(f"{api}/contacts/{{id:int}}", save_contact, methods=["PUT"]),
+        Route(f"{api}/contacts/{{id:int}}", drop_contact, methods=["DELETE"]),
+        Route(f"{api}/contacts/{{id:int}}/picture", contact_picture, methods=["PUT", "DELETE"]),
+        Route(f"{api}/pictures/{{name}}", get_picture),
         Route(f"{api}/categories", cached(lambda r, v: v.categories())),
         Route(f"{api}/bookings", cached(get_bookings)),
         Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
@@ -638,6 +804,7 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/settings", settings, methods=["GET", "PATCH"]),
         Route(f"{api}/rules", delete_rule, methods=["DELETE"]),
         Route(f"{api}/me", me),
+        Route(f"{api}/me/picture", my_picture, methods=["PUT", "DELETE"]),
         Route(f"{api}/openapi.json", lambda r: JSONResponse(document(api, SHARED_CATEGORY))),
         Route(f"{api}/logout", logout, methods=["POST"]),
         Route("/healthz", health),
@@ -649,5 +816,6 @@ def create_app(ledger=None, database=None, auth=None):
         Route("/{path:path}", top_level),
     ])
     app.state.data, app.state.auth, app.state.files = state, auth, Files(WEB)
-    app.state.inbox = inbox
+    app.state.inbox, app.state.logos = inbox, logos
+    app.state.csp = CSP.replace("{logos}", f" {logos.origin}" if logos.origin else "")
     return app

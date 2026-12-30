@@ -22,6 +22,11 @@ let
     values = hide "source-${toString n}" source;
     secrets = secretsOf "source-${toString n}" source;
   }) cfg.sources;
+  logos = lib.filterAttrs (_: file: file != null) {
+    LOGO_DEV_KEY = cfg.logos.logoDevKeyFile;
+    LOGO_DEV_SECRET = cfg.logos.logoDevSecretFile;
+    BRANDFETCH_ID = cfg.logos.brandfetchIdFile;
+  };
   settings = {
     source = map (s: s.values) sources;
   }
@@ -116,6 +121,24 @@ in
       description = "OpenAI-compatible server that reads PDF statements. It gets their full text.";
     };
 
+    logos = {
+      logoDevKeyFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = "File with the publishable key (pk_) of logo.dev. Browsers load logos with it.";
+      };
+      logoDevSecretFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = "File with the secret key (sk_) of logo.dev. With it Fuffies looks for logos by name.";
+      };
+      brandfetchIdFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = "File with the client id of Brandfetch, to look for logos and to show them without logo.dev.";
+      };
+    };
+
     oidc = {
       issuer = mkOption {
         type = types.str;
@@ -164,6 +187,7 @@ in
         FUFFIES_OIDC_CLIENT = cfg.oidc.clientId;
         FUFFIES_OIDC_SECRET_FILE = "%d/oidc";
       }
+      // lib.mapAttrs' (name: _: lib.nameValuePair "FUFFIES_${name}_FILE" "%d/${name}") logos
       // lib.optionalAttrs (cfg.inbox != null) { FUFFIES_INBOX = cfg.inbox; }
       // lib.optionalAttrs (cfg.folders != [ ]) {
         FUFFIES_FOLDERS = lib.concatStringsSep ":" cfg.folders;
@@ -177,7 +201,8 @@ in
           "oidc:${cfg.oidc.clientSecretFile}"
         ]
         ++ lib.concatMap (s: s.secrets) sources
-        ++ secretsOf "ai" cfg.ai;
+        ++ secretsOf "ai" cfg.ai
+        ++ lib.mapAttrsToList (name: file: "${name}:${file}") logos;
         User = cfg.user;
         Group = cfg.group;
         StateDirectory = "fuffies";

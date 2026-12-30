@@ -44,7 +44,8 @@ def test_transfer(client):  # noqa: F811
     order = {"name": "Robin Example", "iban": IBAN, "amount": 12.5, "text": "Pizza", "remember": True}
     answer = client.post(f"{API}/transfers", json=order).json()
     assert answer["iban"] == clean_iban(IBAN) and len(answer["code"]) == len(answer["code"][0])
-    assert client.get(f"{API}/recipients").json() == [{"iban": clean_iban(IBAN), "name": "Robin Example"}]
+    assert client.get(f"{API}/recipients").json() == [
+        {"iban": clean_iban(IBAN), "name": "Robin Example", "contact": None, "icon": None}]
     assert client.delete(f"{API}/recipients/{clean_iban(IBAN)}").status_code == 204
     for wrong in ({"iban": IBAN[:-1] + "1"}, {"amount": 0}, {"amount": True}, {"name": " "}, {"text": "x" * 141}):
         assert client.post(f"{API}/transfers", json={**order, **wrong}).status_code == 400

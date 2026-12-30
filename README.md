@@ -21,6 +21,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   went, next to what you usually spend.
 - **Bookings**: search 20 years of them while you type, sort the open ones and
   let a rule remember the shop.
+- **Contacts**: your own names, logos and pictures for shops, people and
+  accounts.
 - **Plan**: fixed costs found by themselves with their next date, limits per
   category and savings goals.
 - **Data comes in by itself**: accounts from Home Assistant, watched folders,
@@ -67,6 +69,7 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | [Install](docs/install.md) | NixOS module, settings, sign-in, how the ledger should look |
 | [Container](docs/container.md) | Image for Docker and Podman |
 | [Home Assistant app](home-assistant/DOCS.md) | Installing it in Home Assistant |
+| [Contacts and logos](docs/contacts.md) | names, matches, logo search and what it sends |
 | [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |
 
 ## License

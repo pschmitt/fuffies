@@ -1,4 +1,5 @@
 // A transfer as a code for the bank's own app. Fuffies itself never moves money.
+import { icon } from './icon.js';
 import { call, cents, h, s } from './lib.js';
 import { attempt, field, sheet, toast } from './ui.js';
 
@@ -43,7 +44,7 @@ export async function openPay(known = {}) {
   const text = h('input', { id: 'text', maxlength: 140, autocomplete: 'off' });
   const remember = h('input', { type: 'checkbox', checked: true });
   const dialog = sheet('Pay someone',
-    people.length > 0 && h('div', { class: 'pick', role: 'group', 'aria-label': 'Paid before' }, people.slice(0, 8).map((p) => h('button', { class: 'chip', type: 'button', onclick: () => { name.value = p.name; iban.value = grouped(p.iban); amount.focus(); } }, p.name))),
+    people.length > 0 && h('div', { class: 'pick', role: 'group', 'aria-label': 'Paid before' }, people.slice(0, 8).map((p) => h('button', { class: 'chip with', type: 'button', onclick: () => { name.value = p.name; iban.value = grouped(p.iban); amount.focus(); } }, icon(p.name, p.icon), p.name))),
     h('form', {
       onsubmit: async (event) => {
         event.preventDefault();

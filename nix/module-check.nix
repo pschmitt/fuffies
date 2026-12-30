@@ -27,6 +27,10 @@ let
               accounts.DE89370400440532013000 = "Assets:Bank:Checking";
             }
           ];
+          logos = {
+            logoDevKeyFile = "/run/secrets/logo-key";
+            logoDevSecretFile = "/run/secrets/logo-secret";
+          };
           hostNames = [ "fuffies.example.com" ];
           oidc = {
             issuer = "https://id.example.com";
@@ -42,6 +46,9 @@ pkgs.runCommand "fuffies-module-check" { } ''
   grep -q 'ExecStart=.*/bin/fuffies --host 127.0.0.1 --port 5050' ${unit}/fuffies.service
   grep -q 'LoadCredential=oidc:/run/secrets/fuffies' ${unit}/fuffies.service
   grep -q 'LoadCredential=source-0-token:/run/secrets/ha' ${unit}/fuffies.service
+  grep -q 'FUFFIES_LOGO_DEV_KEY_FILE=%d/LOGO_DEV_KEY' ${unit}/fuffies.service
+  grep -q 'LoadCredential=LOGO_DEV_SECRET:/run/secrets/logo-secret' ${unit}/fuffies.service
+  if grep -q BRANDFETCH ${unit}/fuffies.service; then exit 1; fi
   settings=$(grep -o '/nix/store/[^"]*-fuffies-sources.toml' ${unit}/fuffies.service)
   grep -qF 'file = "$CREDENTIALS_DIRECTORY/source-0-token"' "$settings"
   touch $out

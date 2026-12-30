@@ -33,11 +33,12 @@ const changed = (b) => { const w = waiting().find((one) => one.id === b.id); ret
 
 function search(c, q) {
   const words = (q.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
-  const [month, account, scope, kind, category] = ['month', 'account', 'scope', 'kind', 'category'].map((key) => q.get(key));
+  const [month, account, scope, kind, category, contact] = ['month', 'account', 'scope', 'kind', 'category', 'contact'].map((key) => q.get(key));
   const found = c.bookings.map(changed).filter((b) => {
     const parts = b.parts || [b.category];
     if ((month && !b.date.startsWith(month)) || (scope && b.shared !== (scope === 'shared')) || (kind && b.kind !== kind)) return false;
     if (account && !b.accounts.includes(account)) return false;
+    if (contact && b.contact !== Number(contact)) return false;
     if (q.get('open') === '1' && !(['expense', 'income'].includes(b.kind) && parts.includes('Uncategorized'))) return false;
     if (category && !(category === 'SharedAccount' ? b.kind === 'shared' : parts.includes(category))) return false;
     const amount = Math.abs(b.amount).toFixed(2);
@@ -62,7 +63,8 @@ local.read = async (path) => {
   if (pathname === '/bookings') return search(c, q);
   if (pathname.startsWith('/bookings/')) {
     const b = c.bookings.find((one) => one.id === decodeURIComponent(pathname.slice(10)));
-    return b && { ...changed(b), samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [] };
+    const accountList = b?.accounts.map((id) => { const a = c.accounts.find((one) => one.id === id); return { id, title: a?.title || id, icon: a?.icon }; });
+    return b && { ...changed(b), accountList, samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [] };
   }
   return { '/plan': c.plan, '/accounts': c.accounts, '/categories': c.categories }[pathname];
 };

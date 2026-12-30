@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -11,7 +12,11 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+from starlette.concurrency import run_in_threadpool
 
+from .pictures import LARGEST, square
+
+log = logging.getLogger("fuffies")
 SESSION = "__Host-fuffies"
 FLOW = "__Host-fuffies-flow"
 FLOW_SECONDS = 600
@@ -38,22 +43,27 @@ class Auth:
         self.endpoints = None
 
     def user(self, request):
-        """Who is asking, as (name, right): 'person' with a session, 'write' or 'read' with a token."""
+        """Who is asking, as (name, right, subject): 'person' with a session, 'write' or 'read' with a token.
+
+        The subject stays the same when somebody changes their name. Tokens have none.
+        """
         header = request.headers.get("authorization", "")
         if header.lower().startswith("bearer "):
             given = header[7:].strip()
             digest = hashlib.sha256(given.encode()).digest()
             if any([hmac.compare_digest(digest, t) for t in self.tokens]):
-                return "api", "write"
+                return "api", "write", None
             right = self.store.token(given)
-            return ("api", right) if right else None
+            return ("api", right, None) if right else None
         if ingress(request):  # Home Assistant has signed them in
             names = ("x-remote-user-display-name", "x-remote-user-name", "x-remote-user-id")
             name = next((request.headers[n] for n in names if request.headers.get(n)), None)
-            return (name, "person") if name else None
+            return (name, "person", f"ha:{request.headers.get(names[2]) or name}") if name else None
         cookie = request.cookies.get(SESSION)
-        name = (self.store.session(cookie) if cookie else None) or self.dev_user
-        return (name, "person") if name else None
+        known = self.store.session(cookie) if cookie else None
+        if known is None and self.dev_user:
+            known = self.dev_user, f"name:{self.dev_user}"
+        return (known[0], "person", known[1]) if known else None
 
     async def discover(self, client):
         if self.endpoints is None:
@@ -105,7 +115,7 @@ class Auth:
         return f"{endpoints['authorization_endpoint']}?{query}", browser
 
     async def finish(self, request):
-        """Exchange the code; returns a session token or raises ValueError."""
+        """Exchange the code; returns (session token, subject, address of a picture or None) or raises ValueError."""
         flow = self.flows.pop(request.query_params.get("state", ""), None)
         browser = request.cookies.get(FLOW, "")
         if flow is None or flow["until"] < time.monotonic() or not hmac.compare_digest(flow["browser"], browser):
@@ -122,4 +132,22 @@ class Auth:
             if answer.status_code != 200:
                 raise ValueError("sign-in refused")
             info = await self.verify(client, endpoints, answer.json().get("id_token", ""), flow["nonce"])
-        return self.store.open_session(info.get("name") or info.get("preferred_username") or "you")
+        subject, picture = f"id:{info['sub']}", str(info.get("picture") or "")
+        token = self.store.open_session(info.get("name") or info.get("preferred_username") or "you", subject)
+        return token, subject, picture if picture.startswith("https://") else None
+
+    async def fetch_portrait(self, subject, address):
+        """The picture the sign-in names, kept here like an uploaded one. Without it nothing is missing."""
+        content = bytearray()
+        try:
+            async with httpx.AsyncClient(timeout=10) as client, client.stream("GET", address) as answer:
+                answer.raise_for_status()
+                async for part in answer.aiter_bytes():
+                    content += part
+                    if len(content) > LARGEST:
+                        return
+            picture = await run_in_threadpool(square, bytes(content))
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
+            log.info("no picture from the sign-in: %s", type(error).__name__)
+            return
+        await run_in_threadpool(self.store.set_portrait, subject, picture, False)

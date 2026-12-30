@@ -1,3 +1,4 @@
+import { pictureField } from './contacts.js';
 import { call, count, h, local } from './lib.js';
 import { choose, copied, possible, wanted } from './offline.js';
 import { app, attempt, field, problem, sheet, toast } from './ui.js';
@@ -42,7 +43,12 @@ export async function openSettings(categories) {
   const store = async (allowance) => {
     if (await attempt(() => call('/settings', { method: 'PATCH', body: { allowance } }))) { dialog.close(); toast('Saved.'); app.route(); }
   };
+  const picture = pictureField(me.name, me.icon, Boolean(me.icon), 'big round', async () => {
+    if (await attempt(() => picture.save('/me/picture'), 'Saved.')) app.portrait();
+  });
   const dialog = sheet('Settings',
+    picture.node,
+    h('div', { class: 'buttons' }, h('a', { class: 'more', href: '/contacts', onclick: () => dialog.close() }, 'Contacts, names and icons')),
     h('form', { onsubmit: (event) => { event.preventDefault(); store(amount.value ? Number(amount.value) : null); } },
       field('What a month may cost, in euros', amount, 'Leave it empty to use your usual monthly income.'),
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'))),
@@ -52,7 +58,7 @@ export async function openSettings(categories) {
       h('span', null, 'Keep a copy on this device, to look things up without a connection', copied() && h('span', { class: 'small quiet' }, ` Last copied ${copied().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`))),
     data.rules.length > 0 && h('details', null, h('summary', null, count(data.rules.length, 'remembered shop')),
       h('ul', { class: 'accounts' }, data.rules.map((rule) => {
-        const item = h('li', null, h('span', null, rule.payee), h('button', { class: 'more', onclick: async () => {
+        const item = h('li', null, h('span', null, rule.name), h('button', { class: 'more', onclick: async () => {
           if (await attempt(() => call('/rules', { method: 'DELETE', body: rule }))) { item.remove(); app.route(); }
         } }, 'Forget'), h('span', { class: 'small quiet' }, names[rule.category] || rule.category));
         return item;

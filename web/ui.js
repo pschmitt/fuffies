@@ -1,5 +1,6 @@
 // What every screen uses: messages, sheets, fields and rows.
 import { icons } from './art.js';
+import { icon } from './icon.js';
 import { Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
 import { afterwards } from './motion.js';
 
@@ -47,6 +48,7 @@ export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
   const what = b.categoryName && !open ? b.categoryName : KINDS[b.kind];
   return h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
+    icon(b.payee, b.icon),
     h('span', { class: 'who' }, b.payee),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Pick a category') : what, withDay && `, ${dayShort(b.date)}`, b.shared && ', shared', b.pending && ', not final yet'));

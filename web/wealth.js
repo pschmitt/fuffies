@@ -1,5 +1,6 @@
 import { wealthChart } from './charts.js';
 import { cents, count, dayFull, dayShort, euros, h, number, shift, signed } from './lib.js';
+import { icon } from './icon.js';
 import { app, draw, head } from './ui.js';
 
 export const RANGES = [['1', 'One year', 12], ['2', 'Two years', 24], ['5', 'Five years', 60], ['all', 'All', 1200]];
@@ -19,7 +20,7 @@ export function wealthView(accounts, series, range) {
   const old = accounts.filter((a) => !open.includes(a));
   const sum = (list) => list.reduce((all, a) => all + a.balance, 0);
   const list = (items) => h('ul', { class: 'lines' }, [...items].sort((a, b) => b.balance - a.balance).map((a) => h('li', null, h('a', { href: `/bookings?account=${encodeURIComponent(a.id)}` },
-    h('span', { class: 'who' }, a.bank === a.name ? a.bank : `${a.bank} ${a.name}`), h('span', { class: 'sum' }, cents(a.balance)),
+    icon(a.title, a.icon), h('span', { class: 'who' }, a.title), h('span', { class: 'sum' }, cents(a.balance)),
     a.holdings.length ? h('span', { class: 'stack' }, a.holdings.map(holding))
       : h('span', { class: 'small quiet' }, `Last booking ${dayFull(a.last)}`, a.pending ? `, ${signed(a.pending)} not final yet` : null)))));
   const group = (title, items, note) => items.length > 0 && h('section', null, head(title, h('span', { class: 'quiet' }, note || euros(sum(items)))), list(items));
@@ -35,7 +36,8 @@ export function wealthView(accounts, series, range) {
     h('div', { class: 'pair' },
       h('div', null, group('Cash', own.filter((a) => !a.invested)), group('Investments', own.filter((a) => a.invested))),
       h('div', null, group('Shared accounts', shared, `${euros(sum(shared))}, not counted above`),
-        old.length > 0 && h('details', null, h('summary', null, count(old.length, 'empty or closed account')), list(old)))),
+        old.length > 0 && h('details', null, h('summary', null, count(old.length, 'empty or closed account')), list(old)),
+        h('div', null, h('a', { class: 'more', href: '/contacts?show=accounts' }, 'Change names and icons')))),
   ];
   return { view, draw: () => series.length > 1 && draw(chart, (width) => wealthChart(width, series)) };
 }

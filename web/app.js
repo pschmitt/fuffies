@@ -4,6 +4,8 @@ import {
   Away, BASE, here, inside,
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
+import { contactOf, contactsView } from './contacts.js';
+import { icon } from './icon.js';
 import { monthView } from './month.js';
 import { arrive, mark } from './motion.js';
 import { note, renew, start } from './offline.js';
@@ -90,6 +92,22 @@ async function attention() {
   try {
     const { count: open } = await call('/sources/attention');
     document.querySelector('.bar [href$="/sources"]')?.classList.toggle('dot', open > 0);
+  } catch { /* the page itself says what is wrong */ }
+}
+
+async function showContacts(params, mine) {
+  document.title = 'Contacts | Fuffies';
+  frame();
+  await contactsView(main, params, () => mine === visit);
+}
+
+/** Your own picture on the settings button, if you have one. */
+async function portrait() {
+  try {
+    const me = await call('/me');
+    const button = document.querySelector('.bar [aria-label="Settings"]');
+    if (me.icon) button?.replaceChildren(icon(me.name, me.icon, 'round'));
+    else if (button?.querySelector('.mark')) button.innerHTML = icons.settings;
   } catch { /* the page itself says what is wrong */ }
 }
 
@@ -181,6 +199,7 @@ async function showBookings(params, mine) {
       month && chip(monthName(month), true, () => change('month')),
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
       account && chip('One account', true, () => change('account')),
+      params.get('contact') && chip('One contact', true, () => change('contact')),
       chip('No category', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),
       chip('Only mine', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
       chip('Only shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
@@ -210,7 +229,7 @@ async function openBooking(id) {
   const save = async (body, undo) => {
     try {
       const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-      toast(undo ? `${now.categoryName}${body.always ? `, for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save(undo) });
+      toast(undo ? `${now.categoryName}${body.always ? `, for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
       await refresh(now, body.always || !undo);
     } catch (error) { problem(error); }
   };
@@ -225,14 +244,17 @@ async function openBooking(id) {
   const dialog = sheet(b.payee,
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), b.note !== b.payee && b.note),
-    h('p', { class: 'small quiet' }, b.accounts.map((a) => a.split(':').slice(1).join(' ').replace(/([a-z])([A-Z])/g, '$1 $2')).join(' to ')),
-    b.pending && h('p', { class: 'small quiet' }, 'Not final yet: the bank’s own list will replace it.'),
-    b.sameYear > 1 && h('p', { class: 'small' }, h('a', { href: `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
-      `${count(b.sameYear, 'booking')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} together`)),
+    b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `The bank calls it ${b.bankName}`),
+    h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
+    h('p', { class: 'sheet-links' },
+      b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Make a contact'),
+      b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
+        `${count(b.sameYear, 'booking')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} together`)),
     editable && h('div', null,
       b.samePayee > 1 && h('label', { class: 'switch' }, always, `Same category for all ${b.samePayee} from here, and new ones`),
       b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Probably'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Probable category' }, b.guesses.map(pick))],
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
+  dialog.querySelector('.sheet-top').prepend(icon(b.payee, b.icon, 'big'));
 }
 
 /** After a change: swap the one row, or load again when others changed too. */
@@ -260,7 +282,7 @@ async function route() {
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }
-  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/connect': connect }[here()] || showMonth;
+  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/contacts': showContacts, '/connect': connect }[here()] || showMonth;
   try {
     if (view === showBookings) { frame(); arrive(main); }
     const task = view(params, mine);
@@ -270,12 +292,12 @@ async function route() {
   tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
-Object.assign(app, { go, door, refresh, route, openBooking });
+Object.assign(app, { go, door, refresh, route, openBooking, portrait });
 look();
 addEventListener('popstate', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(here()) && !document.querySelector('dialog[open]')) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources', '/contacts'].includes(here()) && !document.querySelector('dialog[open]')) route(); });
 start();
-route().then(attention);
+route().then(attention).then(portrait);
 document.addEventListener('visibilitychange', () => renew());
 setInterval(() => { if (!document.hidden) attention(); }, 120000);
 if ('serviceWorker' in navigator && !BASE) navigator.serviceWorker.register('/sw.js');

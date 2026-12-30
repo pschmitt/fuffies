@@ -55,6 +55,7 @@ class Booking:
     pending: bool = False
     units: dict[str, Decimal] = field(default_factory=dict)  # coins and shares that moved
     effect: dict[str, Decimal] = field(default_factory=dict)  # account -> euros, for bookings not in the ledger
+    iban: str = ""  # of the other side, if anybody said it
 
 
 def humanise(name):
@@ -80,8 +81,24 @@ def category_of(account):
     return ":".join(parts)
 
 
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+
+
+def iban_in(text):
+    """The IBAN a text names, "" if there is none or more than one."""
+    found = set()
+    for given in IBAN.findall(text) if text else ():
+        given = given.replace(" ", "")
+        # The words after it may look like a part of it, the check digits tell.
+        for end in range(len(given), 14, -1):
+            if int("".join(str(int(c, 36)) for c in given[4:end] + given[:4])) % 97 == 1:
+                found.add(given[:end])
+                break
+    return found.pop() if len(found) == 1 else ""
+
+
 def to_booking(row, order):
-    day, payee, note, given, was, pending, postings = row
+    day, payee, note, given, was, pending, postings, iban = row
     postings = [Posting(a, Decimal(n), c, None if v is None else Decimal(v)) for a, n, c, v in postings]
     assets = [p for p in postings if p.account.startswith(("Assets:", "Liabilities:"))]
     cash = [p for p in assets if p.currency == BASE]
@@ -131,7 +148,8 @@ def to_booking(row, order):
     return Booking(
         id=str(given), day=date.fromisoformat(day), payee=(payee or "").strip(), note=(note or "").strip(),
         kind=kind, amount=amount, shared=shared, accounts=list(dict.fromkeys(p.account for p in ordered)),
-        splits=splits, order=order, was=str(was) if was else None, pending=pending, units=units), postings
+        splits=splits, order=order, was=str(was) if was else None, pending=pending, units=units,
+        iban=iban_in(iban) or iban_in(note or "")), postings
 
 
 class Position:

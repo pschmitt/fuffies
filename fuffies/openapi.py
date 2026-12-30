@@ -21,6 +21,15 @@ def document(base, shared_category):
             "due": {"type": ["string", "null"], "format": "date"},
             "account": {"type": ["string", "null"], "description": "null counts all cash"}}
     booking = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
+    logo = {"type": "string", "description": "a domain, none, or empty to look for one"}
+    contact = {"name": {"type": "string"}, "kind": {"type": "string", "enum": ["company", "person", "own"]},
+               "logo": logo, "matches": {"type": "array", "items": {"type": "object", "properties": {
+                   "kind": {"type": "string", "enum": ["iban", "name", "text"]}, "value": {"type": "string"}}}}}
+
+    def picture(*parameters):
+        return {**path("Set the picture; the body is a PNG, JPEG or WebP file", *parameters, method="put"),
+                **path("Remove the picture", *parameters, method="delete")}
+
     return {
         "openapi": "3.1.0",
         "info": {"title": "Fuffies", "version": __version__,
@@ -36,18 +45,34 @@ def document(base, shared_category):
                             query("category")),
             "/wealth": path("Cash and investments at the end of each month, from a first month on", month),
             "/accounts": path("Accounts with balance and last booking"),
+            "/accounts/{id}": path("Name an account and give it a logo", booking, method="put", body={
+                "name": {"type": "string", "description": "empty: as in the ledger"}, "logo": logo}),
+            "/accounts/{id}/picture": picture(booking),
+            "/contacts": {
+                **path("Contacts, and the names no logo is looked for because they could be people"),
+                **path("Add a contact", method="post", body=contact)},
+            "/contacts/preview": path("Which bookings these matches would get", method="post", body={
+                "matches": contact["matches"], "id": {"type": "integer"}}),
+            "/contacts/{id}": {**path("Change a contact", number, method="put", body=contact),
+                               **path("Remove a contact", number, method="delete")},
+            "/contacts/{id}/picture": picture(number),
+            "/pictures/{name}": path("An uploaded picture as WebP", {**booking, "name": "name"}),
+            "/me": path("Who you are, and your picture"),
+            "/me/picture": picture(),
             "/categories": path("Categories a booking can have"),
             "/bookings": path(
                 "Search bookings, newest first", month, query("q", about="words or an amount"),
                 query("category", about=f"category id; {shared_category} for payments to the shared account"),
                 query("account"), query("scope", about="own or shared"), query("kind"),
+                query("contact", "integer", "id of a contact"),
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),
             "/bookings/{id}": {
                 **path("One booking", booking),
                 **path("Change its category", booking, method="patch", body={
                     "category": {"type": ["string", "null"], "description": "null undoes the change"},
-                    "always": {"type": "boolean", "description": "also for every booking with this name"}})},
+                    "always": {"type": "boolean", "description": "also for every booking with this name"},
+                    "before": {"type": "object", "description": "the answer to a change for all; undoes it"}})},
             "/bookings.csv": path("The same search as a table, all rows", month, query("q"), query("category")),
             "/plan": path("Fixed costs with their next date, limits and goals"),
             "/limits/{category}": path(

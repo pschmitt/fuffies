@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 
+from .contacts import match_key
 from .views import Decisions
 
 SCHEMA = """
@@ -26,6 +27,15 @@ CREATE TABLE IF NOT EXISTS recipients (iban TEXT PRIMARY KEY, name TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS tokens (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, writes INTEGER NOT NULL,
   created REAL NOT NULL, used REAL);
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '', picture TEXT);
+CREATE TABLE IF NOT EXISTS matches (
+  kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, contact INTEGER NOT NULL, PRIMARY KEY (kind, key));
+CREATE TABLE IF NOT EXISTS looks (
+  account TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '', picture TEXT);
+CREATE TABLE IF NOT EXISTS people (subject TEXT PRIMARY KEY, picture TEXT, own INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pictures (hash TEXT PRIMARY KEY, content BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS logos (key TEXT PRIMARY KEY, domain TEXT, checked REAL NOT NULL);
 """
 SESSION_DAYS = 7
 
@@ -40,6 +50,8 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        if "subject" not in [column[1] for column in self.db.execute("PRAGMA table_info(sessions)")]:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN subject TEXT")
         self.version = 0
 
     @contextlib.contextmanager
@@ -96,7 +108,8 @@ class Store:
     def decided(self):
         allowance = self.setting("allowance")
         return Decisions(choices=self.choices(), rules=self.rules(), limits=self.limits(), goals=self.goals(),
-                         allowance=float(allowance) if allowance else None)
+                         allowance=float(allowance) if allowance else None, contacts=self.contacts(),
+                         accounts=self.looks())
 
     def limits(self):
         return dict(self._read("SELECT category, amount FROM limits"))
@@ -126,6 +139,88 @@ class Store:
     def forget_recipient(self, iban):
         self._write("DELETE FROM recipients WHERE iban = ?", iban, numbers=False)
 
+    # --- contacts, accounts, pictures --------------------------------------
+
+    def contacts(self):
+        out = {i: {"id": i, "name": n, "kind": k, "logo": logo, "picture": p, "matches": []} for i, n, k, logo, p in
+               self._read("SELECT id, name, kind, logo, picture FROM contacts ORDER BY name COLLATE NOCASE")}
+        for contact, kind, value in self._read("SELECT contact, kind, value FROM matches ORDER BY kind, value"):
+            out[contact]["matches"].append({"kind": kind, "value": value})
+        return list(out.values())
+
+    def save_contact(self, number, name, kind, logo, matches):
+        """A match belongs to one contact: this one takes it from another."""
+        with self.together():
+            if number is None:
+                number = self._write("INSERT INTO contacts (name, kind, logo) VALUES (?, ?, ?)", name, kind, logo)
+            else:
+                self._write("UPDATE contacts SET name = ?, kind = ?, logo = ? WHERE id = ?", name, kind, logo, number)
+            self._write("DELETE FROM matches WHERE contact = ?", number)
+            for m in matches:
+                self._write("INSERT OR REPLACE INTO matches VALUES (?, ?, ?, ?)",
+                            m["kind"], match_key(m["kind"], m["value"]), m["value"], number)
+        return number
+
+    def drop_contact(self, number):
+        with self.together():
+            self._write("DELETE FROM matches WHERE contact = ?", number)
+            self._write("DELETE FROM rules WHERE payee = ?", f"contact:{number}")
+            self._write("DELETE FROM contacts WHERE id = ?", number)
+            self._sweep()
+
+    def looks(self):
+        return {a: {"name": n, "logo": logo, "picture": p}
+                for a, n, logo, p in self._read("SELECT account, name, logo, picture FROM looks")}
+
+    def set_look(self, account, name, logo):
+        self._write("INSERT INTO looks (account, name, logo) VALUES (?, ?, ?) ON CONFLICT (account) "
+                    "DO UPDATE SET name = excluded.name, logo = excluded.logo", account, name, logo)
+
+    def picture(self, name):
+        rows = self._read("SELECT content FROM pictures WHERE hash = ?", name)
+        return rows[0][0] if rows else None
+
+    def _keep(self, content):
+        if content is None:
+            return None
+        name = hashlib.sha256(content).hexdigest()[:32]
+        self._write("INSERT OR IGNORE INTO pictures VALUES (?, ?)", name, content)
+        return name
+
+    def _sweep(self):
+        """Pictures nobody uses any more."""
+        used = " UNION ".join(f"SELECT picture FROM {t} WHERE picture IS NOT NULL"  # noqa: S608
+                              for t in ("contacts", "looks", "people"))
+        self._write(f"DELETE FROM pictures WHERE hash NOT IN ({used})")  # noqa: S608
+
+    def set_contact_picture(self, number, content):
+        with self.together():
+            self._write("UPDATE contacts SET picture = ? WHERE id = ?", self._keep(content), number)
+            self._sweep()
+
+    def set_account_picture(self, account, content):
+        with self.together():
+            self._write("INSERT INTO looks (account, picture) VALUES (?, ?) ON CONFLICT (account) "
+                        "DO UPDATE SET picture = excluded.picture", account, self._keep(content))
+            self._sweep()
+
+    def set_portrait(self, subject, content, own=True):
+        """`own`: they chose it, so the one from the sign-in does not replace it."""
+        with self.together():
+            if own or not self._read("SELECT 1 FROM people WHERE subject = ? AND own = 1", subject):
+                self._write("INSERT OR REPLACE INTO people VALUES (?, ?, ?)", subject, self._keep(content), int(own))
+            self._sweep()
+
+    def portrait(self, subject):
+        rows = self._read("SELECT picture FROM people WHERE subject = ?", subject)
+        return rows[0][0] if rows else None
+
+    def logos(self):
+        return {k: (d, c) for k, d, c in self._read("SELECT key, domain, checked FROM logos")}
+
+    def keep_logo(self, key, domain):
+        self._write("INSERT OR REPLACE INTO logos VALUES (?, ?, ?)", key, domain, time.time(), numbers=False)
+
     # --- access ------------------------------------------------------------
 
     def tokens(self):
@@ -153,17 +248,21 @@ class Store:
         return "write" if writes else "read"
 
     # Only a hash is stored, so a copy of the database opens no session.
-    def open_session(self, name):
+    def open_session(self, name, subject=None):
         token = secrets.token_urlsafe(32)
         with self.lock:
+            if subject:  # a picture chosen in a session from before there were subjects
+                self.db.execute("UPDATE OR IGNORE people SET subject = ? WHERE subject = ?", (subject, f"name:{name}"))
             self.db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
-            self.db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
-                            (digest(token), name, time.time() + SESSION_DAYS * 86400))
+            self.db.execute("INSERT INTO sessions (token, name, expires, subject) VALUES (?, ?, ?, ?)",
+                            (digest(token), name, time.time() + SESSION_DAYS * 86400, subject))
         return token
 
     def session(self, token):
-        rows = self._read("SELECT name FROM sessions WHERE token = ? AND expires > ?", digest(token), time.time())
-        return rows[0][0] if rows else None
+        """(name, subject) of who is signed in, or None."""
+        rows = self._read("SELECT name, subject FROM sessions WHERE token = ? AND expires > ?",
+                          digest(token), time.time())
+        return (rows[0][0], rows[0][1] or f"name:{rows[0][0]}") if rows else None
 
     def close_session(self, token):
         with self.lock:

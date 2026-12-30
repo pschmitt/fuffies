@@ -45,6 +45,9 @@ python -m venv .venv
 | `FUFFIES_INBOX` | folder for files added in the app; without it the app takes none |
 | `FUFFIES_FOLDERS` | folders the app may watch, separated by colons |
 | `FUFFIES_SOURCES` | TOML file with [sources](sources.md) and the AI for PDF files |
+| `FUFFIES_LOGO_DEV_KEY_FILE` | file with the publishable key of logo.dev, see [Contacts](contacts.md) |
+| `FUFFIES_LOGO_DEV_SECRET_FILE` | file with its secret key, for the search |
+| `FUFFIES_BRANDFETCH_ID_FILE` | file with the client id of Brandfetch |
 | `FUFFIES_HOSTS` | host names people use, separated by spaces |
 | `FUFFIES_OIDC_ISSUER` | issuer, as in its discovery document |
 | `FUFFIES_OIDC_CLIENT` | client id, `fuffies` by default |
@@ -69,4 +72,5 @@ with ES256 and RS256 are accepted. A session lasts seven days.
 
 Amounts are in euros. Shares and coins need a cost or a `price` directive.
 An `id` in a booking's metadata keeps your choices attached to it when the
-ledger is rebuilt; `was: "<old id>"` hands them over from an earlier id.
+ledger is rebuilt; `was: "<old id>"` hands them over from an earlier id. An
+`iban` there is the account of the other side, for [contacts](contacts.md).

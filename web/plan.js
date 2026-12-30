@@ -1,13 +1,14 @@
 // What comes back every month, limits and goals.
 import { monthsChart } from './charts.js';
+import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
 import { app, attempt, draw, field, fold, head, sheet } from './ui.js';
 
 const EVERY = { month: 'every month', quarter: 'every three months', half: 'every six months', year: 'every year' };
 
 function fixedCosts(fixed) {
-  const line = (r) => h('li', null, h('a', { href: `/bookings?q=${encodeURIComponent(r.payee)}` },
-    h('span', { class: 'who' }, r.payee), h('span', { class: 'sum' }, cents(r.amount)),
+  const line = (r) => h('li', null, h('a', { href: r.contact ? `/bookings?contact=${r.contact}` : `/bookings?q=${encodeURIComponent(r.payee)}` },
+    icon(r.payee, r.icon), h('span', { class: 'who' }, r.payee), h('span', { class: 'sum' }, cents(r.amount)),
     h('span', { class: 'small quiet' }, `${r.kind === 'shared' ? 'To the shared account' : r.categoryName}, next about ${dayShort(r.next)}`,
       r.before && h('span', { class: r.kind !== 'income' && r.amount > r.before ? 'alarm' : null }, `, was ${cents(r.before)}`)),
     h('span', { class: 'small quiet right' }, EVERY[r.every])));
@@ -57,7 +58,7 @@ function openGoal(accounts, goal = {}) {
   const target = h('input', { id: 'target', type: 'number', inputmode: 'numeric', min: 1, step: 'any', required: true, value: goal.target ?? '' });
   const due = h('input', { id: 'due', type: 'date', value: goal.due ?? '' });
   const account = h('select', { id: 'from' }, h('option', { value: '' }, 'All your cash'),
-    accounts.filter((a) => !a.closed && !a.invested && a.balance).map((a) => h('option', { value: a.id, selected: a.id === goal.account }, a.bank === a.name ? a.bank : `${a.bank} ${a.name}`)));
+    accounts.filter((a) => !a.closed && !a.invested && a.balance).map((a) => h('option', { value: a.id, selected: a.id === goal.account }, a.title)));
   const send = async (method, path, body, done) => { if (await attempt(() => call(path, { method, body }), done)) { dialog.close(); app.route(); } };
   const dialog = sheet(goal.id ? 'Goal' : 'New goal', h('form', {
     onsubmit: (event) => {

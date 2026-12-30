@@ -42,7 +42,7 @@ def read(path):
                 day, entry.payee, entry.narration, meta.get("id"), meta.get("was"),
                 str(meta.get("pending", "")).lower() == "true",
                 [[p.account, str(p.units.number), p.units.currency, None if value(p) is None else str(value(p))]
-                 for p in entry.postings]])
+                 for p in entry.postings], str(meta.get("iban") or "")])
         elif isinstance(entry, data.Open):
             out["opened"].append(entry.account)
         elif isinstance(entry, data.Close):
