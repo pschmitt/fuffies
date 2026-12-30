@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from . import __version__
-from .auth import FLOW, FLOW_SECONDS, SESSION, Auth
+from .auth import FLOW, FLOW_SECONDS, SESSION, Auth, ingress
 from .feed import Feed, Overlay, suggest
 from .inbox import LARGEST, Inbox
 from .ledger import Ledger
@@ -270,6 +270,8 @@ async def pay(request):
     except ValueError as error:
         raise Problem(400, str(error)) from None
     if data.get("remember"):
+        if request.scope["fuffies.right"] == "read":
+            raise Problem(403, "this token may only read")
         request.app.state.data.store.remember_recipient(clean_iban(data["iban"]), answer["name"])
     return JSONResponse(answer)
 
@@ -443,7 +445,9 @@ async def delete_rule(request):
 
 
 async def me(request):
-    return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__})
+    right = request.scope["fuffies.right"]
+    return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__,
+                         "writes": right != "read", "ingress": bool(ingress(request))})
 
 
 async def health(request):
@@ -481,7 +485,8 @@ async def callback(request):
 async def logout(request):
     if request.cookies.get(SESSION):
         request.app.state.data.store.close_session(request.cookies[SESSION])
-    answer = Response(status_code=204, headers={"Clear-Site-Data": '"cache", "storage"'})
+    # Inside Home Assistant the storage is Home Assistant's.
+    answer = Response(status_code=204, headers={} if ingress(request) else {"Clear-Site-Data": '"cache", "storage"'})
     answer.delete_cookie(SESSION, **COOKIE)
     return answer
 
@@ -510,6 +515,11 @@ class Files:
         if name not in self.files:
             raise Problem(404, "not found")
         content, packed, kind = self.files[name]
+        base = ingress(request)
+        if base and name == "index.html":
+            text = re.sub(r'<link rel="manifest"[^>]*>\n', "", content.decode())
+            text = text.replace('"/s/', f'"{base}/s/').replace("<body ", f'<body data-base="{base}" ')
+            return Response(text, media_type=kind, headers={"Cache-Control": "no-store"})
         headers = {"Vary": "Accept-Encoding",
                    "Cache-Control": "public, max-age=31536000, immutable" if forever else "no-cache"}
         if packed and "gzip" in request.headers.get("accept-encoding", ""):
@@ -537,11 +547,12 @@ class Guard:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = Request(scope)
+        csp = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if ingress(request) else CSP
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 message["headers"] += [
-                    (b"content-security-policy", CSP.encode()), (b"x-content-type-options", b"nosniff"),
+                    (b"content-security-policy", csp.encode()), (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"), (b"cross-origin-opener-policy", b"same-origin")]
             await send(message)
 
@@ -551,7 +562,7 @@ class Guard:
             writes = scope["method"] not in ("GET", "HEAD")
             if user is None:
                 answer = JSONResponse({"error": "sign in first"}, 401)
-            elif writes and user[1] == "read":
+            elif writes and user[1] == "read" and scope["path"] != "/api/v1/transfers":  # makes a picture only
                 answer = JSONResponse({"error": "this token may only read"}, 403)
             elif (writes and user[1] == "person"
                   and request.headers.get("sec-fetch-site", "same-origin") != "same-origin"):

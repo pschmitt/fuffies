@@ -3,6 +3,8 @@
 import base64
 import hashlib
 import hmac
+import os
+import re
 import secrets
 import time
 from urllib.parse import urlencode
@@ -13,6 +15,16 @@ import jwt
 SESSION = "__Host-fuffies"
 FLOW = "__Host-fuffies-flow"
 FLOW_SECONDS = 600
+# Home Assistant shows its apps through a proxy of its own, always from this address.
+SUPERVISOR = "172.30.32.2"
+INGRESS = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]+")
+
+
+def ingress(request):
+    """The path Home Assistant shows this app under, or "" for everybody else."""
+    path = request.headers.get("x-ingress-path", "")
+    inside = os.environ.get("FUFFIES_INGRESS") == "1" and request.client and request.client.host == SUPERVISOR
+    return path if inside and INGRESS.fullmatch(path) else ""
 
 
 class Auth:
@@ -35,6 +47,10 @@ class Auth:
                 return "api", "write"
             right = self.store.token(given)
             return ("api", right) if right else None
+        if ingress(request):  # Home Assistant has signed them in
+            names = ("x-remote-user-display-name", "x-remote-user-name", "x-remote-user-id")
+            name = next((request.headers[n] for n in names if request.headers.get(n)), None)
+            return (name, "person") if name else None
         cookie = request.cookies.get(SESSION)
         name = (self.store.session(cookie) if cookie else None) or self.dev_user
         return (name, "person") if name else None

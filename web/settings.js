@@ -55,7 +55,7 @@ export async function openSettings(categories) {
         return item;
       }))),
     access(tokens),
-    h('div', { class: 'buttons' }, h('button', { class: 'plain', onclick: async () => {
+    !me.ingress && h('div', { class: 'buttons' }, h('button', { class: 'plain', onclick: async () => {
       try { await call('/logout', { method: 'POST' }); } catch { /* signed out already */ }
       await self.caches?.delete('answers');
       await self.caches?.delete('shared');

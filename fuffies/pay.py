@@ -5,7 +5,7 @@ Fuffies never moves money. The user's own bank app does, after they confirm it t
 
 import re
 
-from segno import helpers
+import segno
 
 
 def clean_iban(text):
@@ -33,6 +33,8 @@ def transfer(data):
         raise ValueError("who gets the money?")
     if isinstance(amount, bool) or not isinstance(amount, int | float) or not 0.01 <= amount < 1_000_000:
         raise ValueError("the amount must be between 0.01 and 999,999.99 euros")
-    code = helpers.make_epc_qr(name=name, iban=iban, amount=round(amount, 2), text=text or None)
+    # EPC069-12: UTF-8, no BIC, no purpose, no reference. Empty lines at the end are left out.
+    lines = ["BCD", "002", "1", "SCT", "", name, iban, f"EUR{amount:.2f}", "", "", text]
+    code = segno.make_qr("\n".join(lines).rstrip("\n"), error="m", encoding="utf-8", boost_error=False)
     return {"name": name, "iban": iban, "amount": round(amount, 2), "text": text,
             "code": ["".join("1" if dot & 1 else "0" for dot in row) for row in code.matrix]}

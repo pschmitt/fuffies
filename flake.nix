@@ -27,6 +27,7 @@
           packages = {
             default = fuffies;
             inherit fuffies;
+            docker = pkgs.callPackage ./nix/container.nix { inherit fuffies; };
           };
 
           # The package build runs the tests.

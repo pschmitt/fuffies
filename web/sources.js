@@ -1,5 +1,5 @@
 // Where the bookings come from: bank connections, wallets, folders and files.
-import { call, cents, count, dayShort, h, number } from './lib.js';
+import { BASE, call, cents, count, dayShort, h, number } from './lib.js';
 import { app, attempt, field, head, problem, sheet, toast } from './ui.js';
 
 const ago = (seconds) => {
@@ -16,7 +16,7 @@ export async function send(files) {
   let good = 0;
   for (const file of files) {
     try {
-      const response = await fetch(`/api/v1/uploads?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+      const response = await fetch(`${BASE}/api/v1/uploads?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
       if (response.status === 401) { app.door(); return; }
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'The file did not arrive.');
       good += 1;

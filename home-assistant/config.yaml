@@ -1,0 +1,44 @@
+name: Fuffies
+version: "0.1.0"
+slug: fuffies
+description: Personal finance app on top of a Beancount ledger
+url: https://github.com/pschmitt/fuffies
+image: ghcr.io/pschmitt/fuffies
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: auto
+ingress: true
+ingress_port: 5050
+panel_icon: mdi:cash-multiple
+panel_title: Fuffies
+panel_admin: true
+watchdog: http://[HOST]:[PORT:5050]/healthz
+ports:
+  5050/tcp: null
+ports_description:
+  5050/tcp: Direct access with OpenID Connect, behind a reverse proxy with TLS
+map:
+  - type: share
+    read_only: false
+  - type: addon_config
+    read_only: false
+options:
+  ledger: /share/fuffies/main.beancount
+  inbox: /share/fuffies/inbox
+  allowed_hosts: []
+  oidc:
+    issuer_url: ""
+    client_id: fuffies
+    client_secret: ""
+schema:
+  ledger: str
+  inbox: str?
+  allowed_hosts:
+    - str
+  oidc:
+    issuer_url: str?
+    client_id: str?
+    client_secret: password?

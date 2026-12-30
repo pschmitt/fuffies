@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Start Fuffies in its container: `serve [uvicorn options]` or `health`.
+
+As a Home Assistant app the settings come from /data/options.json. Started as
+root, it hands the folders Fuffies writes to uid 1000 and runs as that user.
+"""
+
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+OPTIONS = Path("/data/options.json")
+DATA = Path("/data")
+RUN = Path("/run/fuffies")
+PORT = 5050
+UID = GID = 1000
+
+
+def health():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/healthz", timeout=4):  # noqa: S310
+            return 0
+    except OSError:
+        return 1
+
+
+def inside(path, roots):
+    real = Path(os.path.realpath(path))
+    return any(real.is_relative_to(root) for root in roots)
+
+
+def app_path(value, what):
+    """A path from the app options: only folders the user can reach."""
+    if not inside(value, ("/share", "/config")):
+        sys.exit(f"{what} must be a path under /share or /config")
+    return value
+
+
+def home_assistant(env):
+    options = json.loads(OPTIONS.read_text(encoding="utf-8"))
+    env["FUFFIES_INGRESS"] = "1"
+    env["FUFFIES_LEDGER"] = app_path(options.get("ledger") or "/share/fuffies/main.beancount", "ledger")
+    inbox = options.get("inbox")
+    env["FUFFIES_INBOX"] = app_path(inbox, "inbox") if inbox else ""
+    env["FUFFIES_HOSTS"] = " ".join(options.get("allowed_hosts") or [])
+    oidc = options.get("oidc") or {}
+    if oidc.get("issuer_url"):
+        env["FUFFIES_OIDC_ISSUER"] = oidc["issuer_url"]
+        env["FUFFIES_OIDC_CLIENT"] = oidc.get("client_id") or "fuffies"
+        if oidc.get("client_secret"):
+            env["FUFFIES_OIDC_SECRET_FILE"] = private_file("oidc", oidc["client_secret"])
+
+
+def private_file(name, content):
+    make_folder(RUN)
+    path = RUN / name
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), "w") as handle:
+        handle.write(content)
+    if os.getuid() == 0:
+        os.chown(path, UID, GID)
+    return str(path)
+
+
+def mounts():
+    """What the host mounts into the container: its owner stays as it is."""
+    lines = Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
+    return {line.split()[4].replace("\\040", " ") for line in lines}
+
+
+def make_folder(folder):
+    """Create what is missing and give only that to the user."""
+    new = [p for p in (folder, *folder.parents) if not p.exists()]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.getuid() == 0:
+        for path in new:
+            os.chown(path, UID, GID)
+
+
+def prepare_as_root(env):
+    # Docker secrets are often readable by root only.
+    for variable in ("FUFFIES_OIDC_SECRET_FILE", "FUFFIES_API_TOKENS_FILE", "FUFFIES_SOURCES"):
+        path = env.get(variable)
+        if path and Path(path).parent != RUN:
+            env[variable] = private_file(variable.lower(), Path(path).read_text(encoding="utf-8"))
+    mounted = mounts()
+    os.chown(DATA, UID, GID)
+    for folder, folders, files in os.walk(DATA):
+        folders[:] = [name for name in folders if os.path.join(folder, name) not in mounted]
+        for name in (*folders, *files):
+            path = os.path.join(folder, name)
+            if path != str(OPTIONS) and path not in mounted:
+                os.chown(path, UID, GID, follow_symlinks=False)
+    inbox = env.get("FUFFIES_INBOX")
+    if inbox and inside(inbox, ("/data", "/share", "/config")):
+        for folder in (Path(inbox), Path(inbox) / "done"):
+            make_folder(folder)
+            os.chown(folder, UID, GID, follow_symlinks=False)
+
+
+def drop_privileges():
+    os.setgroups([])
+    os.setgid(GID)
+    os.setuid(UID)
+
+
+def serve(extra):
+    env = dict(os.environ)
+    os.umask(0o077)
+    if OPTIONS.is_file():
+        home_assistant(env)
+    ledger = Path(env["FUFFIES_LEDGER"])
+    if inside(ledger.parent, ("/data", "/share", "/config")):
+        make_folder(ledger.parent)
+    if os.getuid() == 0:
+        prepare_as_root(env)
+        drop_privileges()
+    if ledger.exists() and not os.access(ledger, os.R_OK):
+        print(f"warning: uid {os.getuid()} may not read {ledger}", file=sys.stderr, flush=True)
+    command = [env["FUFFIES_BIN"], "--host", "0.0.0.0", "--port", str(PORT)]  # noqa: S104
+    # The address of the caller decides whether the ingress headers count.
+    command.append("--no-proxy-headers")
+    os.execve(command[0], command + extra, env)  # noqa: S606
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["health"]:
+        sys.exit(health())
+    serve(sys.argv[2:])

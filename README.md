@@ -61,6 +61,8 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | Topic | |
 |---|---|
 | [Install](docs/install.md) | NixOS module, settings, sign-in, how the ledger should look |
+| [Container](docs/container.md) | Image for Docker and Podman |
+| [Home Assistant app](home-assistant/DOCS.md) | Installing it in Home Assistant |
 | [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |
 
 ## License

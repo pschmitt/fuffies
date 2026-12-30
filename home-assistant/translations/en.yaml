@@ -1,0 +1,25 @@
+configuration:
+  ledger:
+    name: Ledger
+    description: Path of the Beancount ledger under /share or /config. Fuffies only reads it.
+  inbox:
+    name: Inbox folder
+    description: Folder under /share or /config for files added in the app. Leave empty to take no files.
+  allowed_hosts:
+    name: Allowed host names
+    description: Host names people use for the direct port, such as fuffies.example.com. Not needed for the sidebar.
+  oidc:
+    name: OpenID Connect
+    description: Sign-in for the direct port. Not needed for the sidebar.
+    fields:
+      issuer_url:
+        name: Issuer
+        description: Issuer URL, as in its discovery document.
+      client_id:
+        name: Client ID
+        description: OAuth2 client id.
+      client_secret:
+        name: Client secret
+        description: Secret of the confidential client.
+network:
+  5050/tcp: Direct access with OpenID Connect, behind a reverse proxy with TLS

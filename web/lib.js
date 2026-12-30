@@ -1,6 +1,10 @@
 // Small helpers: elements, numbers, dates and the API.
 export const VERSION = document.body.dataset.version;
-export const asset = (name) => `/s/${VERSION}/${name}`;
+// Home Assistant shows the app under a path of its own.
+export const BASE = document.body.dataset.base || '';
+export const inside = (path) => (path.startsWith('/') && !(BASE && path.startsWith(`${BASE}/`)) ? BASE + path : path);
+export const here = () => location.pathname.slice(BASE.length) || '/';
+export const asset = (name) => `${BASE}/s/${VERSION}/${name}`;
 
 /** h('p', {class: 'x', onclick}, 'text', child): text is always text, never markup. */
 export function h(tag, props, ...children) {
@@ -11,7 +15,7 @@ export function h(tag, props, ...children) {
     else if (key.startsWith('--')) node.style.setProperty(key, value);
     else if (key === 'art') node.innerHTML = value; // only constants from art.js
     else if (key === 'value') node.value = value;
-    else node.setAttribute(key, value === true ? '' : value);
+    else node.setAttribute(key, value === true ? '' : key === 'href' ? inside(value) : value);
   }
   node.append(...children.flat(3).filter((child) => child !== null && child !== undefined && child !== false));
   return node;
@@ -60,7 +64,7 @@ export class SignedOut extends Error {}
 const ANSWERS = 'answers';
 
 export async function call(path, { method = 'GET', body, signal } = {}) {
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(`${BASE}/api/v1${path}`, {
     method, signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
   });
   if (response.status === 401) {
@@ -75,7 +79,8 @@ export async function call(path, { method = 'GET', body, signal } = {}) {
 
 /** Shows the last known answer at once, then the current one if it differs. */
 export async function load(path, show) {
-  const cache = await self.caches?.open(ANSWERS).catch(() => null);
+  // Inside Home Assistant the storage belongs to Home Assistant: nothing is kept there.
+  const cache = BASE ? null : await self.caches?.open(ANSWERS).catch(() => null);
   const key = `/api/v1${path}`;
   const before = await cache?.match(key).then((hit) => hit?.text());
   if (before) show(JSON.parse(before), true);

@@ -90,3 +90,11 @@ def test_rhythm():
     dearer = [*months, B(date(2026, 7, 3), -12)]
     assert recurring(dearer, date(2026, 7, 20))[0]["before"] == 10
     assert payee_key("12345") == ""
+
+
+def test_reading_token_makes_a_code_but_remembers_nobody(client):  # noqa: F811
+    client.headers["Authorization"] = "Bearer " + client.app.state.data.store.add_token("reader", False)
+    order = {"name": "Kim", "iban": "DE89370400440532013000", "amount": 5, "text": ""}
+    assert client.post("/api/v1/transfers", json=order).status_code == 200
+    assert client.post("/api/v1/transfers", json=order | {"remember": True}).status_code == 403
+    assert client.get("/api/v1/me").json()["writes"] is False

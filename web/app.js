@@ -1,6 +1,7 @@
 import { icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
+  BASE, here, inside,
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
 import { monthView } from './month.js';
@@ -41,16 +42,16 @@ function door(failed) {
     h('img', { src: asset('icons/logo.svg'), alt: '', width: 200, height: 200 }),
     h('h1', { class: 'wide' }, 'Fuffies'),
     failed ? h('p', { class: 'alarm', role: 'alert' }, 'The sign-in did not work. Try it again.') : h('p', null, 'Where your money goes and what you own.'),
-    h('a', { class: 'go', href: '/auth/login' }, 'Sign in')));
+    BASE ? h('p', null, 'Open Fuffies from Home Assistant to sign in.') : h('a', { class: 'go', href: '/auth/login' }, 'Sign in')));
 }
 
 function go(address, replace) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', address);
+  history[replace ? 'replaceState' : 'pushState'](null, '', inside(address));
   route();
 }
 document.addEventListener('click', (event) => {
   const link = event.target.closest('a[href^="/"]');
-  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || /^\/(auth|api)\//.test(link.pathname)) return;
+  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || /^\/(auth|api)\//.test(link.pathname.slice(BASE.length))) return;
   event.preventDefault();
   go(link.getAttribute('href'));
   scrollTo(0, 0);
@@ -69,7 +70,7 @@ async function showMonth(params, mine) {
 
 async function showSources(params, mine) {
   document.title = 'Sources | Fuffies';
-  if (params.has('shared')) { history.replaceState(null, '', '/sources'); await takeShared(); }
+  if (params.has('shared')) { history.replaceState(null, '', inside('/sources')); await takeShared(); }
   frame();
   await sourcesView(main, () => mine === visit);
 }
@@ -77,7 +78,7 @@ async function showSources(params, mine) {
 /** The bank sent the user back here. Its answer must not stay in the address. */
 async function connect() {
   const query = location.search.slice(1);
-  history.replaceState(null, '', '/sources');
+  history.replaceState(null, '', inside('/sources'));
   try { await call('/sources/link', { method: 'POST', body: { query } }); } catch (error) { problem(error); }
   await route();
 }
@@ -86,7 +87,7 @@ async function connect() {
 async function attention() {
   try {
     const { count: open } = await call('/sources/attention');
-    document.querySelector('.bar [href="/sources"]')?.classList.toggle('dot', open > 0);
+    document.querySelector('.bar [href$="/sources"]')?.classList.toggle('dot', open > 0);
   } catch { /* the page itself says what is wrong */ }
 }
 
@@ -154,7 +155,7 @@ async function showBookings(params, mine) {
 
   const change = (key, value) => {
     if (value) params.set(key, value); else params.delete(key);
-    history.replaceState(null, '', `/bookings${params.size ? `?${params}` : ''}`);
+    history.replaceState(null, '', inside(`/bookings${params.size ? `?${params}` : ''}`));
     chips();
     drawTrend();
     more(true);
@@ -234,7 +235,7 @@ async function openBooking(id) {
 
 /** After a change: swap the one row, or load again when others changed too. */
 async function refresh(b, many) {
-  if (location.pathname === '/bookings' && !many) {
+  if (here() === '/bookings' && !many) {
     document.querySelectorAll('.row').forEach((node) => node.dataset.id === b.id && node.replaceWith(row(b)));
     return;
   }
@@ -255,20 +256,20 @@ async function route() {
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }
-  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/connect': connect }[location.pathname] || showMonth;
+  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/connect': connect }[here()] || showMonth;
   try {
     if (view === showBookings) frame();
     const task = view(params, mine);
-    tabs.childNodes.forEach((a) => { if (a.pathname === location.pathname) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     await task;
   } catch (error) { problem(error); }
-  tabs.childNodes.forEach((a) => { if (a.pathname === location.pathname) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 Object.assign(app, { go, door, refresh, route, openBooking });
 look();
 addEventListener('popstate', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(location.pathname) && !document.querySelector('dialog')) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(here()) && !document.querySelector('dialog')) route(); });
 route().then(attention);
 setInterval(() => { if (!document.hidden) attention(); }, 120000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+if ('serviceWorker' in navigator && !BASE) navigator.serviceWorker.register('/sw.js');
