@@ -176,7 +176,11 @@ async function showBookings(params, mine) {
       const narrow = [...params.keys()].some((key) => key !== 'scope');
       total.replaceChildren(...(data.total ? [`${count(data.total, 'booking')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
         h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Save as CSV')] : []));
-      if (!data.total) list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'Everything has a category.' : 'No booking matches this. Try fewer words or another filter.'));
+      if (!data.total) {
+        list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'Everything has a category.'
+          : narrow || params.has('scope') ? 'No booking matches this. Try fewer words or another filter.'
+            : ['No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.']));
+      }
       busy = false;
       if (next !== null && end.getBoundingClientRect().top < innerHeight + 800) more();
     } catch (error) {

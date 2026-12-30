@@ -25,6 +25,7 @@ let
     root = ../.;
     fileset = lib.fileset.unions [
       ../fuffies
+      ../home-assistant/entrypoint.py
       ../tests
       ../web
       ../pyproject.toml

@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import urllib.request
+from functools import partial
 from pathlib import Path
 
 OPTIONS = Path("/data/options.json")
@@ -16,6 +17,11 @@ DATA = Path("/data")
 RUN = Path("/run/fuffies")
 PORT = 5050
 UID = GID = 1000
+LOGOS = {
+    "logo_dev_key": "FUFFIES_LOGO_DEV_KEY_FILE",
+    "logo_dev_secret": "FUFFIES_LOGO_DEV_SECRET_FILE",
+    "brandfetch_id": "FUFFIES_BRANDFETCH_ID_FILE",
+}
 
 
 def health():
@@ -26,15 +32,49 @@ def health():
         return 1
 
 
+STARTER = """; A ledger to begin with. Fuffies never changes it after this.
+; Rename the accounts as you like, see https://beancount.github.io/docs/
+option "title" "My money"
+option "operating_currency" "EUR"
+
+2000-01-01 open Assets:Bank:Checking
+2000-01-01 open Assets:Bank:Savings
+2000-01-01 open Equity:Opening-Balances
+2000-01-01 open Income:Salary
+2000-01-01 open Income:Uncategorized
+2000-01-01 open Expenses:Groceries
+2000-01-01 open Expenses:Restaurants
+2000-01-01 open Expenses:Housing
+2000-01-01 open Expenses:Transport
+2000-01-01 open Expenses:Health
+2000-01-01 open Expenses:Shopping
+2000-01-01 open Expenses:Entertainment
+2000-01-01 open Expenses:Fees
+2000-01-01 open Expenses:Uncategorized
+"""
+
+
+def starter(ledger):
+    """So that somebody without a ledger can start. One that is there is never touched."""
+    try:
+        with open(ledger, "x", encoding="utf-8") as handle:
+            handle.write(STARTER)
+        ledger.chmod(0o644)  # other apps, such as an editor, should be able to read it
+    except FileExistsError:
+        pass
+    except OSError as error:
+        print(f"warning: no ledger, and none could be made: {error.strerror}", file=sys.stderr, flush=True)
+
+
 def inside(path, roots):
     real = Path(os.path.realpath(path))
     return any(real.is_relative_to(root) for root in roots)
 
 
-def app_path(value, what):
+def app_path(value, what, roots=("/share", "/config")):
     """A path from the app options: only folders the user can reach."""
-    if not inside(value, ("/share", "/config")):
-        sys.exit(f"{what} must be a path under /share or /config")
+    if not inside(value, roots):
+        sys.exit(f"{what} must be a path under {' or '.join(roots)}")
     return value
 
 
@@ -51,6 +91,30 @@ def home_assistant(env):
         env["FUFFIES_OIDC_CLIENT"] = oidc.get("client_id") or "fuffies"
         if oidc.get("client_secret"):
             env["FUFFIES_OIDC_SECRET_FILE"] = private_file("oidc", oidc["client_secret"])
+    logos = options.get("logos") or {}
+    for option, variable in LOGOS.items():
+        if logos.get(option):
+            env[variable] = private_file(option, logos[option])
+    folders = [app_path(folder, "folders", ("/share", "/media", "/config")) for folder in options.get("folders") or []]
+    env["FUFFIES_FOLDERS"] = ":".join(folders)
+    token = env.pop("SUPERVISOR_TOKEN", None)
+    sources = own_sources(options.get("sensors") or [], folders, token)
+    if sources:
+        env["FUFFIES_SOURCES"] = private_file("sources.toml", sources)
+
+
+def own_sources(sensors, folders, token):
+    """The sensors of this Home Assistant, read through the Supervisor, and the watched folders."""
+    # A JSON string is a TOML string too.
+    text = partial(json.dumps, ensure_ascii=False)
+    lines = []
+    if sensors and token:
+        secret = text(private_file("supervisor", token))
+        lines += ["[[source]]", 'kind = "homeassistant"', 'name = "Home Assistant"', 'url = "http://supervisor/core"',
+                  f"token = {{ file = {secret} }}", f"entities = {text(list(sensors))}"]
+    for folder in folders:
+        lines += ["[[source]]", 'kind = "folder"', f"name = {text(folder)}", f"path = {text(folder)}"]
+    return "".join(f"{line}\n" for line in lines)
 
 
 def private_file(name, content):
@@ -81,7 +145,7 @@ def make_folder(folder):
 
 def prepare_as_root(env):
     # Docker secrets are often readable by root only.
-    for variable in ("FUFFIES_OIDC_SECRET_FILE", "FUFFIES_API_TOKENS_FILE", "FUFFIES_SOURCES"):
+    for variable in ("FUFFIES_OIDC_SECRET_FILE", "FUFFIES_API_TOKENS_FILE", "FUFFIES_SOURCES", *LOGOS.values()):
         path = env.get(variable)
         if path and Path(path).parent != RUN:
             env[variable] = private_file(variable.lower(), Path(path).read_text(encoding="utf-8"))
@@ -114,6 +178,8 @@ def serve(extra):
     ledger = Path(env["FUFFIES_LEDGER"])
     if inside(ledger.parent, ("/data", "/share", "/config")):
         make_folder(ledger.parent)
+        if OPTIONS.is_file():
+            starter(ledger)
     if os.getuid() == 0:
         prepare_as_root(env)
         drop_privileges()

@@ -3,10 +3,11 @@
 ## Setup
 
 1. Put your Beancount ledger at `/share/fuffies/main.beancount` (for example
-   with the Samba app), or set the `ledger` option to where it is.
+   with the Samba app), or set the `ledger` option to where it is. Without one,
+   the app makes a small ledger with common accounts to begin with.
 2. Start the app and open **Fuffies** in the sidebar.
 
-Fuffies only reads the ledger. What you decide in the app (categories, rules,
+Fuffies only reads a ledger that exists. What you decide in the app (categories, rules,
 limits, goals, tokens) is kept in the app's own data, which Home Assistant
 backs up. The ledger and the inbox under `/share` belong to the `share`
 folder of the backup.
@@ -20,13 +21,32 @@ readable by everybody or by that user.
 |---|---|
 | `ledger` | path of the ledger under `/share` or `/config` |
 | `inbox` | folder under `/share` or `/config` for files added in the app; empty to take none |
+| `sensors` | balance sensors of bank accounts and coin wallets, one per line |
+| `folders` | folders under `/share`, `/media` or `/config` whose statements are read as they arrive |
 | `allowed_hosts` | host names people use for the direct port |
 | `oidc.issuer_url` | OpenID Connect issuer, for the direct port |
 | `oidc.client_id` | client id, `fuffies` by default |
 | `oidc.client_secret` | client secret |
+| `logos.*` | keys of logo.dev or Brandfetch, to show the logos of shops and banks |
 
 `/config` is this app's own configuration folder (`addon_configs/..._fuffies`
 as other apps see it), not the folder of Home Assistant itself.
+
+## Bookings from Home Assistant
+
+If Home Assistant already reads your bank accounts, name their balance sensors
+in `sensors`. Fuffies reads them through the Supervisor, so no access token is
+needed:
+
+```yaml
+sensors:
+  - sensor.checking_balance
+  - sensor.savings_balance = Assets:Bank:Savings
+```
+
+New bookings show up within ten minutes and are replaced by the ledger's own
+later. See
+[Sources and files](https://github.com/pschmitt/fuffies/blob/main/docs/sources.md).
 
 ## Who can see it
 

@@ -5,6 +5,12 @@ configuration:
   inbox:
     name: Inbox folder
     description: Folder under /share or /config for files added in the app. Leave empty to take no files.
+  sensors:
+    name: Balance sensors
+    description: Sensors of your bank accounts (FinTS, Enable Banking) and coin wallets, like sensor.checking_balance. New bookings then show up by themselves. Add "= Assets:Bank:Checking" to name the account of the ledger.
+  folders:
+    name: Watched folders
+    description: Folders under /share, /media or /config whose bank statements are read as they arrive. The files are never changed.
   allowed_hosts:
     name: Allowed host names
     description: Host names people use for the direct port, such as fuffies.example.com. Not needed for the sidebar.
@@ -21,5 +27,18 @@ configuration:
       client_secret:
         name: Client secret
         description: Secret of the confidential client.
+  logos:
+    name: Logos
+    description: Shows the logos of shops and banks. Without a key no request leaves the app.
+    fields:
+      logo_dev_key:
+        name: logo.dev publishable key
+        description: Shows logos.
+      logo_dev_secret:
+        name: logo.dev secret key
+        description: Finds logos by the name of the shop.
+      brandfetch_id:
+        name: Brandfetch client ID
+        description: Shows and finds logos.
 network:
   5050/tcp: Direct access with OpenID Connect, behind a reverse proxy with TLS
