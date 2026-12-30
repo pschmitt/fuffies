@@ -7,12 +7,13 @@
 
 <h1 align="center">Fuffies</h1>
 
-<p align="center">Your money, counted in fifties: a personal finance app on top of a Beancount ledger.</p>
+<p align="center">A personal finance app on top of a Beancount ledger, exact to the cent.</p>
 
-A *Fuffi* is German slang for a 50 euro note. Fuffies shows how many of them
-are left this month, where the others went and what you own. The numbers come
-from a plain-text [Beancount](https://github.com/beancount/beancount) ledger,
-which Fuffies reads and never changes.
+Fuffies shows what is left this month, where the money went and what you own.
+The numbers come from a plain-text
+[Beancount](https://github.com/beancount/beancount) ledger, which Fuffies reads
+and never changes. The name is German slang for 50 euro notes, and the app draws
+yours as a pile. All amounts are exact, nothing is rounded to fifties.
 
 ## Features
 
@@ -20,6 +21,9 @@ which Fuffies reads and never changes.
   went, next to what you usually spend.
 - **Bookings**: search 20 years of them while you type, sort the open ones and
   let a rule remember the shop.
+- **Plan**: fixed costs found by themselves with their next date, limits per
+  category and savings goals.
+- **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.
 - **Installable web app**: opens at once, also without a connection, by day and

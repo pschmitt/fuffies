@@ -22,6 +22,8 @@ export const icons = {
   month: icon('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>'),
   bookings: icon('<path d="M4 6h16M4 12h16M4 18h10"/>'),
   wealth: icon('<path d="M3 18l6-7 4 4 8-10"/><path d="M15 5h6v6"/>'),
+  plan: icon('<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 15l2.5 2.5L16 13"/>'),
+  pay: icon('<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>'),
   settings: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),

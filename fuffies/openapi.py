@@ -16,6 +16,10 @@ def document(base, shared_category):
                 "schema": {"type": "object", "properties": body}}}}
         return {method: operation}
 
+    number = {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    goal = {"name": {"type": "string"}, "target": {"type": "number"},
+            "due": {"type": ["string", "null"], "format": "date"},
+            "account": {"type": ["string", "null"], "description": "null counts all cash"}}
     booking = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
     return {
         "openapi": "3.1.0",
@@ -27,7 +31,8 @@ def document(base, shared_category):
         "paths": {
             "/overview": path("Everything the first screen shows", month),
             "/summary": path("One month: what is left, what was spent on what", month),
-            "/months": path("Income and spending per month", month, query("count", "integer")),
+            "/months": path("Income and spending per month", month, query("count", "integer"),
+                            query("category")),
             "/wealth": path("Cash and investments at the end of each month, from a first month on", month),
             "/accounts": path("Accounts with balance and last booking"),
             "/categories": path("Categories a booking can have"),
@@ -42,6 +47,22 @@ def document(base, shared_category):
                 **path("Change its category", booking, method="patch", body={
                     "category": {"type": ["string", "null"], "description": "null undoes the change"},
                     "always": {"type": "boolean", "description": "also for every booking with this name"}})},
+            "/bookings.csv": path("The same search as a table, all rows", month, query("q"), query("category")),
+            "/plan": path("Fixed costs with their next date, limits and goals"),
+            "/limits/{category}": path(
+                "Set or remove a category's limit for a month",
+                {"name": "category", "in": "path", "required": True, "schema": {"type": "string"}},
+                method="put", body={"limit": {"type": ["number", "null"]}}),
+            "/goals": path("Add a goal", method="post", body=goal),
+            "/goals/{id}": {**path("Change a goal", number, method="put", body=goal),
+                            **path("Remove a goal", number, method="delete")},
+            "/transfers": path("A GiroCode for a bank transfer. This moves no money", method="post", body={
+                "name": {"type": "string"}, "iban": {"type": "string"}, "amount": {"type": "number"},
+                "text": {"type": "string"}, "remember": {"type": "boolean"}}),
+            "/recipients": path("People paid before"),
+            "/uploads": {
+                **path("Files added, newest first"),
+                **path("Add a file; its content is the body", query("name", about="with its ending"), method="post")},
             "/settings": {
                 **path("Monthly amount and rules"),
                 **path("Set the monthly amount", method="patch", body={"allowance": {"type": ["number", "null"]}})},

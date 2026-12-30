@@ -33,12 +33,13 @@ export const table = (caption, head, rows) => h('details', null,
     h('tbody', null, rows.map(([first, ...rest]) => h('tr', null, h('th', { scope: 'row' }, first), rest.map((cell) => h('td', null, cell)))))));
 
 /** Money in and out per month; a tap opens the month. */
-export function monthsChart(width, months, current, open) {
-  const height = 210; const left = 40; const base = height - 24;
-  const ticks = steps(Math.max(...months.map((m) => Math.max(m.income, m.spent)), 1));
+export function monthsChart(width, months, current, open, { only, height = 210 } = {}) {
+  const left = 40; const all = { income: ['In', 'Money in', 'var(--in)'], spent: ['Out', 'Money out', 'var(--out)'] };
+  const shown = only ? [only] : ['income', 'spent']; const base = height - 24;
+  const ticks = steps(Math.max(...months.flatMap((m) => shown.map((k) => m[k])), 1));
   const y = (value) => base - (Math.max(value, 0) / ticks.at(-1)) * (base - 10);
   const slot = (width - left) / months.length;
-  const bar = Math.min(14, slot * 0.32);
+  const bar = Math.min(only ? 24 : 14, slot * (only ? 0.6 : 0.32));
   const column = (x, value, color) => {
     const top = Math.min(y(value), base - 1); const r = Math.min(4, base - top, bar / 2);
     return s('path', { fill: color, d: `M${x} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}Z` });
@@ -52,20 +53,20 @@ export function monthsChart(width, months, current, open) {
     ]),
     months.map((m, index) => {
       const x = left + slot * index; const middle = x + slot / 2;
-      const show = () => label.show(middle, [h('b', null, monthName(m.month)), h('div', null, `In ${euros(m.income)}`), h('div', null, `Out ${euros(m.spent)}`)]);
+      const show = () => label.show(middle, [h('b', null, monthName(m.month)), ...shown.map((k) => h('div', null, only ? euros(m[k]) : `${all[k][0]} ${euros(m[k])}`))]);
       return [
-        column(middle - bar - 1, m.income, 'var(--in)'), column(middle + 1, m.spent, 'var(--out)'),
+        shown.map((k, n) => m[k] > 0 && column(only ? middle - bar / 2 : middle + (n ? 1 : -bar - 1), m[k], all[k][2])),
         (slot > 30 || index % 2 === months.length % 2 - 1 + (months.length % 2 ? 0 : 2)) && s('text', { x: middle, y: height - 6, 'text-anchor': 'middle', class: m.month === current ? 'now' : '' }, monthShort(m.month)),
         s('rect', {
           class: 'hit', x, y: 0, width: slot, height, rx: 8, tabindex: 0, role: 'link',
-          'aria-label': `${monthName(m.month)}: in ${euros(m.income)}, out ${euros(m.spent)}`,
+          'aria-label': `${monthName(m.month)}: ${shown.map((k) => `${all[k][0].toLowerCase()} ${euros(m[k])}`).join(', ')}`,
           onclick: () => open(m.month), onkeydown: (event) => event.key === 'Enter' && open(m.month),
           onpointerenter: show, onfocus: show, onpointerleave: label.hide, onblur: label.hide,
         }),
       ];
     })));
-  return h('figure', null, key([['Money in', 'var(--in)'], ['Money out', 'var(--out)']]), box,
-    table('Money in and out per month', ['Month', 'In', 'Out'], months.map((m) => [monthYear(m.month), euros(m.income), euros(m.spent)])));
+  return h('figure', null, !only && key(shown.map((k) => all[k].slice(1))), box,
+    table('Money per month', ['Month', ...shown.map((k) => all[k][0])], months.map((m) => [monthYear(m.month), ...shown.map((k) => euros(m[k]))])));
 }
 
 /** Cash with investments on top, month by month. */
@@ -93,9 +94,9 @@ export function wealthChart(width, series) {
     ]),
     s('path', { d: area(() => 0, cash), fill: 'var(--out)' }),
     s('path', { d: area(cash, all), fill: 'var(--kept)', stroke: 'var(--ground)', 'stroke-width': 2 }),
-    series.map((p, index) => index % Math.ceil(series.length / (width / 90)) === 0 && s('text', { x: x(index), y: height - 6, 'text-anchor': index ? 'middle' : 'start' }, monthYear(p.month))),
+    series.map((p, index) => index % Math.ceil(series.length / (width / 90)) === 0 && s('text', { x: x(index), y: height - 6, 'text-anchor': !index ? 'start' : x(index) > width - 36 ? 'end' : 'middle' }, monthYear(p.month))),
     cursor,
     s('rect', { x: left, y: 0, width: width - left - 8, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: () => { label.hide(); cursor.setAttribute('visibility', 'hidden'); } })));
-  return h('figure', null, key([['Cash', 'var(--out)'], ['Invested, at cost', 'var(--kept)']]), box,
+  return h('figure', null, key([['Cash', 'var(--out)'], ['Invested', 'var(--kept)']]), box,
     table(count(series.length, 'month'), ['Month', 'Cash', 'Invested'], [...series].reverse().map((p) => [monthYear(p.month), euros(p.cash), euros(p.invested)])));
 }

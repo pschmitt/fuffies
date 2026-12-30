@@ -1,7 +1,7 @@
 [project]
 name = "fuffies"
 version = "0.1.0"
-description = "Your money, counted in fifties: a personal finance app on top of a Beancount ledger"
+description = "A personal finance app on top of a Beancount ledger"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"

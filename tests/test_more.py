@@ -1,0 +1,92 @@
+"""Plan, transfers, files and tokens."""
+
+from datetime import date, timedelta
+
+import pytest
+
+from fuffies.inbox import Inbox
+from fuffies.patterns import cadence, payee_key, recurring
+from fuffies.pay import clean_iban
+
+from .test_app import client, path  # noqa: F401
+
+API = "/api/v1"
+IBAN = "DE89 3704 0044 0532 0130 00"  # the usual example, nobody's account
+
+
+def test_plan_finds_fixed_costs(client):  # noqa: F811
+    plan = client.get(f"{API}/plan").json()
+    found = {r["payee"]: r for r in plan["fixed"]["items"]}
+    assert found["Harbour Homes"]["amount"] == 890 and found["Harbour Homes"]["every"] == "month"
+    assert found["Example Works"]["kind"] == "income"
+    assert "Corner Market" not in found and "City Transit" not in found
+    assert plan["fixed"]["perMonth"] == pytest.approx(890 + 400 + 19.9)
+
+
+def test_limits_and_goals(client):  # noqa: F811
+    assert client.put(f"{API}/limits/Groceries", json={"limit": 250}).status_code == 204
+    assert client.put(f"{API}/limits/Nonsense", json={"limit": 250}).status_code == 404
+    assert client.put(f"{API}/limits/Groceries", json={"limit": -1}).status_code == 400
+    limits = {b["id"]: b["limit"] for b in client.get(f"{API}/plan").json()["budgets"]}
+    assert limits["Groceries"] == 250
+    due = (date.today() + timedelta(days=300)).isoformat()
+    made = client.post(f"{API}/goals", json={"name": "Bicycle", "target": 10**6, "due": due})
+    assert made.status_code == 201
+    goal = client.get(f"{API}/plan").json()["goals"][0]
+    assert goal["saved"] > 0 and goal["perMonth"] > 0
+    assert client.put(f"{API}/goals/99", json={"name": "x", "target": 1}).status_code == 404
+    assert client.post(f"{API}/goals", json={"name": "x", "target": 1, "due": "soon"}).status_code == 400
+    assert client.delete(f"{API}/goals/{goal['id']}").status_code == 204
+    assert client.get(f"{API}/plan").json()["goals"] == []
+
+
+def test_transfer(client):  # noqa: F811
+    order = {"name": "Robin Example", "iban": IBAN, "amount": 12.5, "text": "Pizza", "remember": True}
+    answer = client.post(f"{API}/transfers", json=order).json()
+    assert answer["iban"] == clean_iban(IBAN) and len(answer["code"]) == len(answer["code"][0])
+    assert client.get(f"{API}/recipients").json() == [{"iban": clean_iban(IBAN), "name": "Robin Example"}]
+    assert client.delete(f"{API}/recipients/{clean_iban(IBAN)}").status_code == 204
+    for wrong in ({"iban": IBAN[:-1] + "1"}, {"amount": 0}, {"amount": True}, {"name": " "}, {"text": "x" * 141}):
+        assert client.post(f"{API}/transfers", json={**order, **wrong}).status_code == 400
+
+
+def test_table_is_safe_for_spreadsheets(client):  # noqa: F811
+    rows = client.get(f"{API}/bookings.csv?category=Housing").text.splitlines()
+    assert rows[0].startswith("date,amount") and len(rows) > 20 and all("Harbour Homes" in r for r in rows[1:])
+
+
+def test_a_token_is_for_people_to_make(client):  # noqa: F811
+    assert client.get(f"{API}/tokens").status_code == 403
+    store = client.app.state.data.store
+    reads = {"Authorization": f"Bearer {store.add_token('reads', False)}"}
+    writes = {"Authorization": f"Bearer {store.add_token('writes', True)}"}
+    assert client.get(f"{API}/overview", headers=reads).status_code == 200
+    assert client.patch(f"{API}/settings", json={}, headers=reads).status_code == 403
+    assert client.patch(f"{API}/settings", json={}, headers=writes).status_code == 200
+    store.drop_token(1)
+    assert client.get(f"{API}/overview", headers=reads).status_code == 401
+
+
+def test_inbox(tmp_path):
+    inbox = Inbox(tmp_path / "in")
+    name = inbox.add("../../evil/June 2026.csv", b"a;b")
+    assert [f.name for f in inbox.waiting()] == [name] and name.endswith("June 2026.csv")
+    for wrong, content in (("x.exe", b"a"), ("x.csv", b""), ("x.pdf", b"no")):
+        with pytest.raises(ValueError):
+            inbox.add(wrong, content)
+    inbox.finish(inbox.waiting()[0], "done", "3 bookings")
+    assert inbox.waiting() == [] and inbox.list()[0]["message"] == "3 bookings"
+
+
+def test_rhythm():
+    class B:
+        def __init__(self, day, amount=-10, payee="Gym"):
+            self.day, self.amount, self.payee, self.order = day, amount, payee, 0
+            self.kind, self.shared = "expense", False
+    months = [B(date(2026, m, 3)) for m in range(1, 7)]
+    assert cadence(months) == "month" and cadence(months[:2]) is None
+    assert recurring(months, date(2026, 6, 20))[0]["next"] == date(2026, 7, 3)
+    assert recurring(months, date(2026, 9, 1)) == []
+    dearer = [*months, B(date(2026, 7, 3), -12)]
+    assert recurring(dearer, date(2026, 7, 20))[0]["before"] == 10
+    assert payee_key("12345") == ""

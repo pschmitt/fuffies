@@ -130,7 +130,7 @@ def get_overview(request, views):
     """Everything the first screen needs, in one answer."""
     month = month_of(request) or views.month
     return {"summary": views.summary(month), "months": views.months(12, month),
-            "recent": views.search(month=month, limit=8)["bookings"]}
+            "recent": views.search(month=month, limit=8)["bookings"], "own": views.own()}
 
 
 def filters(request):
@@ -372,7 +372,8 @@ class Files:
             if name in ("index.html", "sw.js", "manifest.webmanifest"):
                 content = content.replace(b"__VERSION__", self.version.encode())
             if name == "sw.js":
-                shell = [n for n in raw if n.endswith((".js", ".css", ".woff2", "logo.svg")) and n != "sw.js"]
+                wanted = (".js", ".css", ".woff2", "logo.svg", "crow.svg")
+                shell = [n for n in raw if n.endswith(wanted) and n != "sw.js"]
                 content = content.replace(b"__FILES__", json.dumps(shell).encode())
             kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
             packed = None if kind.startswith(("font/", "image/png")) else gzip.compress(content, 9)

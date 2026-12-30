@@ -1,7 +1,7 @@
 {
   "name": "Fuffies",
   "short_name": "Fuffies",
-  "description": "Your money, counted in fifties.",
+  "description": "Where your money goes and what you own.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -17,6 +17,7 @@
   ],
   "shortcuts": [
     {"name": "Bookings", "url": "/bookings"},
+    {"name": "Plan", "url": "/plan"},
     {"name": "Wealth", "url": "/wealth"}
   ]
 }

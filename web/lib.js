@@ -33,6 +33,8 @@ const whole = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR'
 const exact = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
 const plus = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
 const short = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
+const plain = new Intl.NumberFormat(locale, { maximumSignificantDigits: 6 });
+export const number = (value) => plain.format(value);
 export const euros = (value) => whole.format(Math.round(value) || 0);
 export const cents = (value) => exact.format(value);
 export const signed = (value) => plus.format(value);

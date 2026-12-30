@@ -60,9 +60,12 @@ def recurring(bookings, today):
             payees[b.kind, key].append(b)
     out = []
     for (kind, key), group in payees.items():
-        for candidate in ([group] if cadence(group) and alike(group, .35) else by_amount(group)):
+        rhythm = cadence(group)
+        steady = rhythm and alike(group, .35 if rhythm in ("month", "quarter") else .15)
+        for candidate in ([group] if steady else by_amount(group)):
             every = cadence(candidate)
-            if every is None:
+            # In a shop used all the time some amounts repeat by chance.
+            if every is None or (not steady and len(candidate) < 6 and len(group) > 4 * len(candidate)):
                 continue
             last = candidate[-1]
             _, longest, months, _ = CADENCES[every]
@@ -71,9 +74,13 @@ def recurring(bookings, today):
             # The price before a rise or fall; a very different amount was something else.
             step = abs(last.amount) / 100
             earlier = next((b for b in reversed(candidate) if step <= abs(b.amount - last.amount) <= 35 * step), None)
+            # A bonus is no raise: income counts with its usual amount.
+            amount = statistics.median(abs(b.amount) for b in candidate[-6:]) if kind == "income" else abs(last.amount)
+            if kind == "income" or not steady:
+                earlier = None
             out.append({
-                "key": key, "payee": last.payee, "kind": kind, "every": every, "amount": abs(last.amount),
-                "perYear": abs(last.amount) * 12 / months, "before": abs(earlier.amount) if earlier else None,
+                "key": key, "payee": last.payee, "kind": kind, "every": every, "amount": amount,
+                "perYear": amount * 12 / months, "before": abs(earlier.amount) if earlier else None,
                 "last": last.day, "next": add_months(last.day, months), "since": candidate[0].day,
                 "count": len(candidate), "booking": last})
     return sorted(out, key=lambda r: -r["perYear"])

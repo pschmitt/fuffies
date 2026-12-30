@@ -257,6 +257,11 @@ class Views:
             month = shift(month, 1)
         return series
 
+    def own(self):
+        """Everything that is the user's alone, today."""
+        now = self.wealth(self.month)[-1]
+        return euro(Decimal(str(now["cash"])) + Decimal(str(now["invested"])))
+
     def wallet_value(self, wallet, month=None):
         """`wallet.days` holds (day, units) whenever the balance changed."""
         known = [units for day, units in wallet["days"] if month is None or day[:7] <= month]
