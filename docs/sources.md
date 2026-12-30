@@ -49,7 +49,7 @@ folders inside those the server allows with `services.fuffies.folders` or
 
 | Kind | What it reads |
 |---|---|
-| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components |
+| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, and coin wallets (a sensor with a coin as its unit) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bitcoin` | addresses and extended public keys, through an Esplora server |

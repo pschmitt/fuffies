@@ -1,15 +1,17 @@
-"""Bank accounts that Home Assistant already reads, from its sensors.
+"""Bank accounts and coin wallets that Home Assistant already reads, from its sensors.
 
 It understands the attributes of the FinTS and Enable Banking components: a
-balance as the state, and a list `transactions`.
+balance as the state, and a list `transactions`. A sensor whose unit is a coin
+is a wallet.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from . import Failed, Field, Found, Row, Source, Statement
+from . import Failed, Field, Found, Row, Source, Statement, Wallet
+from .prices import COINS
 
 
 def joined(value):
@@ -28,10 +30,21 @@ def row_of(entry):
                pending=(entry.get("status") or "BOOK") != "BOOK")
 
 
+def coin_row(entry):
+    """A payment of a wallet in coins, or None if it does not count (yet)."""
+    if entry.get("type") in ("pending", "pool", "failed") or (entry.get("status") or "completed") != "completed":
+        return None
+    at, amount = entry.get("timestamp") or entry.get("created_at"), Decimal(str(entry["amount"]))
+    day = datetime.fromtimestamp(at, UTC).date() if isinstance(at, int | float) else date.fromisoformat(str(at)[:10])
+    if entry.get("type") in ("out", "pay"):
+        amount = -abs(amount) - Decimal(str(entry.get("fee") or 0))
+    return Row(day=day, amount=amount, note=joined(entry.get("note")), ref=joined(entry.get("txid") or entry.get("id")))
+
+
 class HomeAssistant(Source):
     kind = "homeassistant"
     title = "Home Assistant"
-    about = "Bank sensors of the FinTS and Enable Banking components. Needs a long-lived access token."
+    about = "Sensors of bank accounts (FinTS, Enable Banking) and coin wallets. Needs a long-lived access token."
     every = 10
     fields = (
         Field("url", "Address", hint="http://homeassistant.local:8123"),
@@ -57,12 +70,35 @@ class HomeAssistant(Source):
                     notes.append(f"There is no {entity}.")
                     continue
                 answer.raise_for_status()
-                statement = self.statement(entity, answer.json(), notes)
+                state = answer.json()
+                if (state.get("attributes") or {}).get("unit_of_measurement") in COINS:
+                    found.wallets += filter(None, [self.wallet(entity, state, notes)])
+                    continue
+                statement = self.statement(entity, state, notes)
                 if statement:
                     statement.account = account
                     found.statements.append(statement)
         found.note = " ".join(notes)
         return found
+
+    def wallet(self, entity, state, notes):
+        attributes = state["attributes"]
+        name = attributes.get("friendly_name") or entity
+        try:
+            units = Decimal(str(state["state"]))
+        except InvalidOperation:
+            notes.append(f"{name} is {state['state']}.")
+            return None
+        try:
+            rows = [r for r in map(coin_row, attributes.get("transactions") or []) if r and r.amount]
+        except (ValueError, KeyError, TypeError, InvalidOperation):
+            notes.append(f"{name} lists a payment without a day or an amount.")
+            rows = []
+        if rows and sum(r.amount for r in rows) != units:
+            # Only the newest payments are listed, so the oldest day may be cut in the middle.
+            oldest = min(r.day for r in rows)
+            rows = [r for r in rows if r.day > oldest]
+        return Wallet(key=entity, name=name, currency=attributes["unit_of_measurement"], units=units, rows=rows)
 
     def statement(self, entity, state, notes):
         attributes = state.get("attributes", {})
