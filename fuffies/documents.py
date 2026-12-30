@@ -27,6 +27,9 @@ PDF_PAGES = 80
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 
 
+NO_READER = "PDF files need an AI to read them, and none is set up"
+
+
 class NoReader(Failed):
     """The file is fine, but only an AI can read it and none is set up."""
 
@@ -913,7 +916,7 @@ def csv_statement(own, part, currency, group, about, header, alone):
 def read_pdf(content, ai):
     """The text of a PDF, or pictures of its pages, given to an AI whose answer is checked."""
     if ai is None:
-        raise NoReader("PDF files need an AI to read them, and none is set up")
+        raise NoReader(NO_READER)
     from pypdf import PdfReader
     try:
         document = PdfReader(io.BytesIO(content))

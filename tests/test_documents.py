@@ -615,3 +615,12 @@ def test_mailbox_names():
     assert mailbox_name("Kontoauszüge & mehr") == '"Kontoausz&APw-ge &- mehr"'
     with pytest.raises(Failed):
         mailbox_name("a\r\nb")
+
+
+def test_folder_counts_pdfs_nobody_can_read(tmp_path):
+    for n in range(3):
+        put(tmp_path / f"{n}.pdf", b"%PDF-1.7 " + bytes([65 + n]))
+    put(tmp_path / "bad.csv", "nothing")
+    found, _ = look(tmp_path, {})
+    assert found.note.startswith("bad.csv could not be read")
+    assert found.note.endswith("3 PDF files left out: PDF files need an AI to read them, and none is set up.")

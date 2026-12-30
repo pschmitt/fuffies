@@ -163,6 +163,8 @@ class Runner:
             # A wallet the user added is one they want to see.
             if s["wallet"] and s["account"] is None:
                 self.feed.assign(s["source"], s["key"], s["key"])
+                for prices in (p for p in self.feed.sources() if p["kind"] == "prices"):
+                    self.feed.change_source(prices["id"], due=0)  # its coin may be a new one
         self.feed.settle(self.state.ledger)
 
     def answer_link(self, query):

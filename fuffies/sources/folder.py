@@ -12,7 +12,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from ..documents import LARGEST, Shelf
+from ..documents import LARGEST, NO_READER, Shelf
 from ..inbox import KINDS
 from . import Failed, Field, Found, Source
 
@@ -92,10 +92,15 @@ class Folder(Source):
     @staticmethod
     def _note(problems, later, away):
         out = []
+        unread = [p for p in problems if p[1] == NO_READER]  # expected, not worth a name
+        problems = [p for p in problems if p[1] != NO_READER]
         if problems:
             name, why = problems[0]
+            others = len(problems) - 1
             out.append(f"{Path(name).name} could not be read: {why}."
-                       + (f" The same goes for {len(problems) - 1} more." if len(problems) > 1 else ""))
+                       + (f" Nor could {others} other file{'s' if others > 1 else ''}." if others else ""))
+        if unread:
+            out.append(f"{len(unread)} PDF file{'s' if len(unread) > 1 else ''} left out: {NO_READER}.")
         if away:
             out.append(f"{later} files wait: {away}.")
         elif later:
