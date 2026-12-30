@@ -17,6 +17,8 @@ from .ledger import BASE
 from .sources import Failed, NeedsYou
 
 log = logging.getLogger("fuffies")
+# Addresses of sources can hold account numbers: they stay out of the log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 KINDS = {"homeassistant": "HomeAssistant", "folder": "Folder",
          "mail": "Mail", "bitcoin": "Bitcoin", "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back

@@ -61,14 +61,37 @@ export function shift(month, by) {
 }
 
 export class SignedOut extends Error {}
+/** The server does not answer. */
+export class Away extends Error {}
 const ANSWERS = 'answers';
+/** Filled in by offline.js: away, ready(), read(path), write(path, method, body), failed(), forget(all). */
+export const local = { away: false };
 
-export async function call(path, { method = 'GET', body, signal } = {}) {
-  const response = await fetch(`${BASE}/api/v1${path}`, {
-    method, signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
-  });
+export async function call(path, { method = 'GET', body, signal, wait = true } = {}) {
+  const read = method === 'GET';
+  const here = async () => (read ? local.read?.(path) : wait ? local.write?.(path, method, body) : undefined);
+  const lost = async () => {
+    const answer = await here();
+    if (answer !== undefined) return answer;
+    throw new Away(read ? 'No connection, and this is not in the copy on this device.' : 'This needs a connection. Try it again later.');
+  };
+  if (local.away) return lost();
+  let response;
+  try {
+    // With a copy at hand nobody has to wait for a server that is out of reach.
+    const limits = [signal, local.ready?.() && (read || method === 'PATCH') && AbortSignal.timeout(6000)].filter(Boolean);
+    response = await fetch(`${BASE}/api/v1${path}`, {
+      method, signal: limits.length ? AbortSignal.any(limits) : undefined,
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
+    });
+    if (response.status >= 502 && response.status <= 504) throw new Away();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    local.failed?.();
+    return lost();
+  }
   if (response.status === 401) {
-    await self.caches?.delete(ANSWERS);
+    if (local.forget) await local.forget(); else await self.caches?.delete(ANSWERS);
     throw new SignedOut();
   }
   if (response.status === 204) return null;
@@ -88,12 +111,12 @@ export async function load(path, show) {
   try {
     data = await call(path);
   } catch (error) {
-    if (before && !(error instanceof SignedOut) && !navigator.onLine) return;
+    if (before && error instanceof Away) return;
     throw error;
   }
   const now = JSON.stringify(data);
   if (now !== before) {
     show(data, false);
-    cache?.put(key, new Response(now, { headers: { 'Content-Type': 'application/json' } }));
+    if (!local.away) cache?.put(key, new Response(now, { headers: { 'Content-Type': 'application/json' } }));
   }
 }

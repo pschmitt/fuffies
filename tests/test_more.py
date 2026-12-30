@@ -98,3 +98,13 @@ def test_reading_token_makes_a_code_but_remembers_nobody(client):  # noqa: F811
     assert client.post("/api/v1/transfers", json=order).status_code == 200
     assert client.post("/api/v1/transfers", json=order | {"remember": True}).status_code == 403
     assert client.get("/api/v1/me").json()["writes"] is False
+
+
+def test_copy_for_a_device_without_a_connection(client):  # noqa: F811
+    copy = client.get(f"{API}/copy").json()
+    month = copy["month"]
+    assert copy["overviews"][month] == client.get(f"{API}/overview").json()
+    listed = client.get(f"{API}/bookings?limit=500").json()
+    assert len(copy["bookings"]) == listed["total"]
+    assert [b["id"] for b in copy["bookings"][:500]] == [b["id"] for b in listed["bookings"]]
+    assert copy["wealth"][-1] == client.get(f"{API}/wealth").json()[-1]

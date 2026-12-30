@@ -1,6 +1,6 @@
 // What every screen uses: messages, sheets, fields and rows.
 import { icons } from './art.js';
-import { cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
+import { Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
 
 /** Filled in by app.js: go(address, replace), door(failed), refresh(booking, many), route(), openBooking(id). */
 export const app = {};
@@ -16,7 +16,7 @@ export function toast(text, action) {
 export const problem = (error) => {
   if (error instanceof SignedOut) return app.door();
   if (error.name === 'AbortError') return undefined;
-  return toast(navigator.onLine ? error.message : 'No connection. This is the last known state.');
+  return toast(error instanceof Away || navigator.onLine ? error.message : 'No connection. This is the last known state.');
 };
 
 /** Runs a change and says what went wrong, if something did. */

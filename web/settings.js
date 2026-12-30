@@ -1,4 +1,5 @@
-import { call, count, h } from './lib.js';
+import { call, count, h, local } from './lib.js';
+import { choose, copied, possible, wanted } from './offline.js';
 import { app, attempt, field, problem, sheet, toast } from './ui.js';
 
 export const look = () => { document.documentElement.dataset.look = localStorage.getItem('look') || ''; };
@@ -47,6 +48,8 @@ export async function openSettings(categories) {
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'))),
     field('Look', h('select', { id: 'look', onchange: (event) => { localStorage.setItem('look', event.target.value); look(); } },
       [['', 'Like the device'], ['light', 'By day'], ['dark', 'By night']].map(([value, name]) => h('option', { value, selected: (localStorage.getItem('look') || '') === value }, name)))),
+    possible && h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: wanted(), onchange: (event) => choose(event.target.checked) }),
+      h('span', null, 'Keep a copy on this device, to look things up without a connection', copied() && h('span', { class: 'small quiet' }, ` Last copied ${copied().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`))),
     data.rules.length > 0 && h('details', null, h('summary', null, count(data.rules.length, 'remembered shop')),
       h('ul', { class: 'accounts' }, data.rules.map((rule) => {
         const item = h('li', null, h('span', null, rule.payee), h('button', { class: 'more', onclick: async () => {
@@ -57,7 +60,7 @@ export async function openSettings(categories) {
     access(tokens),
     !me.ingress && h('div', { class: 'buttons' }, h('button', { class: 'plain', onclick: async () => {
       try { await call('/logout', { method: 'POST' }); } catch { /* signed out already */ }
-      await self.caches?.delete('answers');
+      await local.forget?.(true);
       await self.caches?.delete('shared');
       dialog.close(); app.door();
     } }, 'Sign out')),

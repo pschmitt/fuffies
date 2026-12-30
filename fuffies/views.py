@@ -359,6 +359,29 @@ class Views:
                 "sum": euro(total(b.amount for b in found if b.kind != "transfer")),
                 "next": offset + limit if len(found) > offset + limit else None}
 
+    def copy(self, months=24):
+        """All a device needs to show the app while the server is out of reach."""
+        first = max(self.first_month, shift(self.month, 1 - months))
+        listed = [first] if first <= self.month else []
+        while listed and listed[-1] < self.month:
+            listed.append(shift(listed[-1], 1))
+        bookings = []
+        for b in self.bookings:
+            parts = sorted({s.category for s in b.splits})
+            bookings.append(self.as_json(b) | ({"parts": parts} if len(parts) > 1 else {}))
+        return {"month": self.month, "bookings": bookings, "overviews": {m: self.overview(m) for m in listed},
+                "plan": self.plan(), "accounts": self.accounts(), "wealth": self.wealth(self.first_month),
+                "categories": self.categories()}
+
+    def overview(self, month):
+        """Everything the first screen needs, in one answer."""
+        return {"summary": self.summary(month), "months": self.months(12, month),
+                "recent": self.search(month=month, limit=8)["bookings"], "own": self.own()}
+
+    def booking(self, name):
+        """By its id, or by one it had while it was provisional."""
+        return self.by_id.get(name) or next((b for b in self.bookings if name in self.names_of(b)), None)
+
     def table(self, **filters):
         """The same bookings as CSV. A leading ' keeps a spreadsheet from running a name as a formula."""
         def safe(text):

@@ -1,10 +1,11 @@
 import { icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
-  BASE, here, inside,
+  Away, BASE, here, inside,
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
 import { monthView } from './month.js';
+import { note, renew, start } from './offline.js';
 import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
@@ -32,7 +33,7 @@ function frame() {
       h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: () => openSettings(names) })),
-    main);
+    note, main);
 }
 
 function door(failed) {
@@ -168,7 +169,7 @@ async function showBookings(params, mine) {
       if (mine !== visit || params.get('category') !== category) return;
       const only = months.some((m) => m.spent) ? 'spent' : 'income';
       draw(trend, (width) => monthsChart(width, months, params.get('month'), (m) => change('month', params.get('month') === m ? null : m), { only, height: 150 }));
-    } catch (error) { problem(error); }
+    } catch (error) { if (error instanceof Away) trend.replaceChildren(); else problem(error); }
   };
   const bar = h('div', { class: 'chips' });
   const chip = (name, on, run) => h('button', { class: 'chip', 'aria-pressed': String(on), onclick: run }, name);
@@ -270,6 +271,8 @@ Object.assign(app, { go, door, refresh, route, openBooking });
 look();
 addEventListener('popstate', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(here()) && !document.querySelector('dialog')) route(); });
+start();
 route().then(attention);
+document.addEventListener('visibilitychange', () => renew());
 setInterval(() => { if (!document.hidden) attention(); }, 120000);
 if ('serviceWorker' in navigator && !BASE) navigator.serviceWorker.register('/sw.js');

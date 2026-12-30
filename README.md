@@ -35,6 +35,10 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   by night.
 - **OpenID Connect sign-in**: authorization code flow with PKCE.
 - **HTTP API**: everything the app shows, described with OpenAPI.
+- **Works offline**: a copy of the figures on your device answers while the
+  server is out of reach, also when the VPN is off. Categories you change
+  meanwhile are sent later. Signing out removes the copy, and you can turn it
+  off.
 
 ## Install
 

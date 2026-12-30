@@ -30,6 +30,7 @@ def document(base, shared_category):
         "components": {"securitySchemes": {"token": {"type": "http", "scheme": "bearer"}}},
         "paths": {
             "/overview": path("Everything the first screen shows", month),
+            "/copy": path("Everything at once, for a device that must work without the server"),
             "/summary": path("One month: what is left, what was spent on what", month),
             "/months": path("Income and spending per month", month, query("count", "integer"),
                             query("category")),

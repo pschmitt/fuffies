@@ -109,18 +109,23 @@ def number(request, name, default, low, high):
         raise Problem(400, f"{name} must be a number") from None
 
 
-def cached(compute):
+def cached(compute, slow=False):
     """Answer from memory while nothing changed; 304 when the client has it already."""
     async def endpoint(request: Request):
         state = request.app.state.data
         views = await state.current()
         address = f"{request.url.path}?{request.url.query}"
         if address not in state.answers:
-            body = json.dumps(compute(request, views), separators=(",", ":"), ensure_ascii=False).encode()
-            if len(state.answers) > 500:
-                state.answers.clear()
-            state.answers[address] = (body, gzip.compress(body, 5), f'"{hashlib.sha256(body).hexdigest()[:20]}"')
-        body, packed, tag = state.answers[address]
+            def work():
+                body = json.dumps(compute(request, views), separators=(",", ":"), ensure_ascii=False).encode()
+                return body, gzip.compress(body, 5), f'"{hashlib.sha256(body).hexdigest()[:20]}"'
+            answers, made = state.answers, await run_in_threadpool(work) if slow else work()
+            if len(answers) > 500:
+                answers.clear()
+            answers[address] = made
+        else:
+            made = state.answers[address]
+        body, packed, tag = made
         headers = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding, Cookie"}
         if request.headers.get("if-none-match", "").removeprefix("W/") == tag:
             return Response(status_code=304, headers=headers)
@@ -128,13 +133,6 @@ def cached(compute):
             body, headers["Content-Encoding"] = packed, "gzip"
         return Response(body, media_type="application/json", headers=headers)
     return endpoint
-
-
-def get_overview(request, views):
-    """Everything the first screen needs, in one answer."""
-    month = month_of(request) or views.month
-    return {"summary": views.summary(month), "months": views.months(12, month),
-            "recent": views.search(month=month, limit=8)["bookings"], "own": views.own()}
 
 
 def filters(request):
@@ -152,7 +150,7 @@ def get_bookings(request, views):
 
 
 def get_booking(request, views):
-    booking = views.by_id.get(request.path_params["id"])
+    booking = views.booking(request.path_params["id"])
     if booking is None:
         raise Problem(404, "no such booking")
     return views.details(booking)
@@ -178,7 +176,7 @@ async def body_of(request):
 async def patch_booking(request):
     state = request.app.state.data
     views = await state.current()
-    booking = views.by_id.get(request.path_params["id"])
+    booking = views.booking(request.path_params["id"])
     if booking is None:
         raise Problem(404, "no such booking")
     if booking.kind not in ("expense", "income") or not booking.splits:
@@ -607,7 +605,8 @@ def create_app(ledger=None, database=None, auth=None):
 
     api = "/api/v1"
     app = Starlette(lifespan=lifespan, exception_handlers={Problem: problem}, middleware=[Middleware(Guard)], routes=[
-        Route(f"{api}/overview", cached(get_overview)),
+        Route(f"{api}/overview", cached(lambda r, v: v.overview(month_of(r) or v.month))),
+        Route(f"{api}/copy", cached(lambda r, v: v.copy(), slow=True)),
         Route(f"{api}/summary", cached(lambda r, v: v.summary(month_of(r) or v.month))),
         Route(f"{api}/months", cached(
             lambda r, v: v.months(number(r, "count", 12, 1, 240), month_of(r), r.query_params.get("category")))),
