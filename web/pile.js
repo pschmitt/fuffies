@@ -1,5 +1,6 @@
 // A picture of what you own if it were all fifties: bundles of 100 notes, stacked, the rest lies on the floor.
 import { asset, count, h, s } from './lib.js';
+import { replay } from './motion.js';
 
 const NOTE_CM = 0.011; // a banknote is about 0.11 mm thick
 const W = 78; const H = 15; const GAP = 6;
@@ -37,20 +38,19 @@ export function pile(euro, note) {
   let n = 0;
   const bundle = (x, y) => {
     n += 1;
-    return s('g', { transform: `translate(${(x + wobble(n, 2.5)).toFixed(1)} ${y})` }, s('g', { class: 'drop', 'data-n': n },
+    return s('g', { transform: `translate(${(x + wobble(n, 2.5)).toFixed(1)} ${y})` }, s('g', { class: 'drop', '--n': n },
       s('rect', { class: 'p-note', width: W, height: H - 1.5, rx: 2 }), s('path', { class: 'p-ink', d: `M2 4.5H${W - 2}M2 7.5H${W - 2}M2 10.5H${W - 2}` }),
       s('rect', { class: 'p-foil', x: W - 14, width: 5, height: H - 1.5 }), s('rect', { class: 'p-strap', x: W / 2 - 8, width: 16, height: H - 1.5 })));
   };
   const top = stacks.indexOf(Math.max(...stacks));
-  const picture = s('svg', { class: 'pile', viewBox: `0 0 ${width} ${total}`, role: 'img', 'aria-label': `${count(notes, 'fifty', 'fifties')} as a pile` },
+  const picture = s('svg', { class: 'pile', viewBox: `0 0 ${width} ${total}`, role: 'img', 'aria-label': `${count(notes, 'fifty', 'fifties')} as a pile`, onclick: () => replay(picture, 'falling') },
     s('path', { class: 'p-floor', d: `M0 ${floor}H${width}` }),
     Array.from({ length: lying }, (_, i) => {
       const x = 14 + ((i * 6151) % (width - 80)); const turn = wobble(i + 3, 9);
       return s('g', { transform: `translate(${x} ${floor - 5 - (i % 3)}) rotate(${turn.toFixed(1)})` }, s('rect', { class: 'p-side', y: 2, width: 50, height: 3, rx: 1 }), s('rect', { class: 'p-note', width: 50, height: 3.5, rx: 1 }));
     }),
     stacks.map((high, i) => Array.from({ length: high }, (_, k) => bundle(left + i * (W + GAP), floor - (k + 1) * H))),
-    s('image', { href: asset('icons/crow.svg'), x: left + top * (W + GAP) + W / 2 - crow / 2, y: floor - Math.max(...stacks) * H - crow + 6, width: crow, height: crow }));
-  picture.querySelectorAll('.drop').forEach((node) => node.style.setProperty('--n', node.dataset.n));
+    s('image', { class: 'crow', '--n': n, href: asset('icons/crow.svg'), x: left + top * (W + GAP) + W / 2 - crow / 2, y: floor - Math.max(...stacks) * H - crow + 6, width: crow, height: crow }));
   // It falls into place when it comes into view.
   new IntersectionObserver((entries, watch) => { if (entries[0].isIntersecting) { picture.classList.add('falling'); watch.disconnect(); } }, { threshold: 0.4 }).observe(picture);
   return h('figure', null, picture, h('figcaption', { class: 'small quiet' },

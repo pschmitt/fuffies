@@ -40,9 +40,9 @@ export function monthsChart(width, months, current, open, { only, height = 210 }
   const y = (value) => base - (Math.max(value, 0) / ticks.at(-1)) * (base - 10);
   const slot = (width - left) / months.length;
   const bar = Math.min(only ? 24 : 14, slot * (only ? 0.6 : 0.32));
-  const column = (x, value, color) => {
+  const column = (x, value, color, index) => {
     const top = Math.min(y(value), base - 1); const r = Math.min(4, base - top, bar / 2);
-    return s('path', { fill: color, d: `M${x} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}Z` });
+    return s('path', { class: 'column', '--i': index, fill: color, d: `M${x} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}Z` });
   };
   const box = h('div', { class: 'chart' });
   const label = tip(box);
@@ -55,7 +55,7 @@ export function monthsChart(width, months, current, open, { only, height = 210 }
       const x = left + slot * index; const middle = x + slot / 2;
       const show = () => label.show(middle, [h('b', null, monthName(m.month)), ...shown.map((k) => h('div', null, only ? euros(m[k]) : `${all[k][0]} ${euros(m[k])}`))]);
       return [
-        shown.map((k, n) => m[k] > 0 && column(only ? middle - bar / 2 : middle + (n ? 1 : -bar - 1), m[k], all[k][2])),
+        shown.map((k, n) => m[k] > 0 && column(only ? middle - bar / 2 : middle + (n ? 1 : -bar - 1), m[k], all[k][2], index)),
         (slot > 30 || index % 2 === months.length % 2 - 1 + (months.length % 2 ? 0 : 2)) && s('text', { x: middle, y: height - 6, 'text-anchor': 'middle', class: m.month === current ? 'now' : '' }, monthShort(m.month)),
         s('rect', {
           class: 'hit', x, y: 0, width: slot, height, rx: 8, tabindex: 0, role: 'link',
@@ -92,8 +92,9 @@ export function wealthChart(width, series) {
       s('line', { class: 'grid', x1: left, x2: width, y1: y(value), y2: y(value) }),
       s('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, compact(value)),
     ]),
-    s('path', { d: area(() => 0, cash), fill: 'var(--out)' }),
-    s('path', { d: area(cash, all), fill: 'var(--kept)', stroke: 'var(--ground)', 'stroke-width': 2 }),
+    s('g', { class: 'areas' },
+      s('path', { d: area(() => 0, cash), fill: 'var(--out)' }),
+      s('path', { d: area(cash, all), fill: 'var(--kept)', stroke: 'var(--ground)', 'stroke-width': 2 })),
     series.map((p, index) => index % Math.ceil(series.length / (width / 90)) === 0 && s('text', { x: x(index), y: height - 6, 'text-anchor': !index ? 'start' : x(index) > width - 36 ? 'end' : 'middle' }, monthYear(p.month))),
     cursor,
     s('rect', { x: left, y: 0, width: width - left - 8, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: () => { label.hide(); cursor.setAttribute('visibility', 'hidden'); } })));

@@ -26,6 +26,7 @@ export function s(tag, props, ...children) {
   const node = document.createElementNS(SVG, tag);
   for (const [key, value] of Object.entries(props || {})) {
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key.startsWith('--')) node.style.setProperty(key, value);
     else if (value !== undefined && value !== null) node.setAttribute(key, value);
   }
   node.append(...children.flat(3).filter(Boolean));

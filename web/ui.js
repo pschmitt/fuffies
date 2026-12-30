@@ -1,6 +1,7 @@
 // What every screen uses: messages, sheets, fields and rows.
 import { icons } from './art.js';
 import { Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
+import { afterwards } from './motion.js';
 
 /** Filled in by app.js: go(address, replace), door(failed), refresh(booking, many), route(), openBooking(id). */
 export const app = {};
@@ -28,7 +29,7 @@ export function sheet(title, ...children) {
   const close = h('button', { class: 'icon', 'aria-label': 'Close', art: icons.close, onclick: () => dialog.close() });
   const dialog = h('dialog', { 'aria-label': title, onclick: (event) => event.target === dialog && dialog.close() },
     h('div', { class: 'sheet-top' }, h('h2', null, title), close), ...children);
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => afterwards(() => dialog.remove()));
   document.body.append(dialog);
   dialog.showModal();
   return dialog;

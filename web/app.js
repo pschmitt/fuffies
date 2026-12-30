@@ -5,6 +5,7 @@ import {
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
 import { monthView } from './month.js';
+import { arrive, mark } from './motion.js';
 import { note, renew, start } from './offline.js';
 import { openPay } from './pay.js';
 import { planView } from './plan.js';
@@ -238,16 +239,18 @@ async function openBooking(id) {
 async function refresh(b, many) {
   if (here() === '/bookings' && !many) {
     document.querySelectorAll('.row').forEach((node) => node.dataset.id === b.id && node.replaceWith(row(b)));
+    mark(b.id);
     return;
   }
   const position = scrollY;
   await route();
   scrollTo(0, position);
+  mark(b.id);
 }
 
 // --- start -----------------------------------------------------------------
 
-function paint(draw) { frame(); draw(); redraw = draw; }
+function paint(draw) { frame(); draw(); arrive(main); redraw = draw; }
 let redraw = null;
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; requestAnimationFrame(() => redraw?.()); } });
@@ -259,7 +262,7 @@ async function route() {
   if (params.get('signin') === 'failed') { door(true); return; }
   const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/connect': connect }[here()] || showMonth;
   try {
-    if (view === showBookings) frame();
+    if (view === showBookings) { frame(); arrive(main); }
     const task = view(params, mine);
     tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     await task;
@@ -270,7 +273,7 @@ async function route() {
 Object.assign(app, { go, door, refresh, route, openBooking });
 look();
 addEventListener('popstate', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(here()) && !document.querySelector('dialog')) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(here()) && !document.querySelector('dialog[open]')) route(); });
 start();
 route().then(attention);
 document.addEventListener('visibilitychange', () => renew());

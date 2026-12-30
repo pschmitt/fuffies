@@ -101,7 +101,7 @@ async function look() {
   } catch { return; }
   local.away = false; clearInterval(probe); tell();
   await send();
-  if (!document.querySelector('dialog')) app.route();
+  if (!document.querySelector('dialog[open]')) app.route();
 }
 
 /** Sends what waited, oldest first. What the server refuses is dropped, and said. */
