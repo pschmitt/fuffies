@@ -209,7 +209,7 @@ def test_loans_over_http(client):  # noqa: F811
     suggested = client.get(f"{API}/loans").json()
     assert suggested["loans"] == [] and len(suggested["suggestions"]) == 1
     one = suggested["suggestions"][0]
-    assert (one["category"], one["payee"], one["amount"]) == ("Mortgage", "Lantern Bank", INSTALMENT)
+    assert (one["category"], one["payee"], one["amount"]) == ("Mortgage", "Pinewood Bank", INSTALMENT)
     own = client.get(f"{API}/overview").json()["own"]
 
     number = client.post(f"{API}/loans", json=loan(TODAY))

@@ -106,8 +106,9 @@ function debtChart(width, schedule, loan) {
   const marks = []; for (let n = Math.ceil((first + 0.01) / every) * every; n <= last; n += every) marks.push(n);
   box.append(s('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Remaining debt, ${euros(loan.debt)} today, paid back in ${monthName(loan.end)}` },
     ticks.map((value) => [s('line', { class: 'grid', x1: left, x2: width, y1: y(value), y2: y(value) }), s('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, compact(value))]),
-    s('path', { d: `M${x(from)} ${base}L${line}L${x(points.at(-1).at)} ${base}Z`, fill: 'var(--gone)' }),
-    s('path', { d: `M${line}`, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linejoin': 'round' }),
+    s('g', { class: 'areas' },
+      s('path', { d: `M${x(from)} ${base}L${line}L${x(points.at(-1).at)} ${base}Z`, fill: 'var(--gone)' }),
+      s('path', { d: `M${line}`, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linejoin': 'round' })),
     marks.map((n) => s('text', { x: Math.min(x(Date.parse(`${n}-01-01`)), width - 16), y: height - 6, 'text-anchor': 'middle' }, String(n))),
     loan.next && mark(loan.today, 'Today'), loan.fixedUntil && mark(loan.fixedUntil, 'New rate'), cursor,
     s('rect', { x: left, y: 0, width: width - left - 8, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: () => { label.hide(); cursor.setAttribute('visibility', 'hidden'); } })));
@@ -126,8 +127,9 @@ function yearsChart(width, years, now, open) {
       const middle = left + slot * (index + 0.5); const paid = one.principal + one.extra;
       const show = () => label.show(middle, [h('b', null, one.year), h('div', null, `Interest ${euros(one.interest)}`), h('div', null, `Paid back ${euros(paid)}`)]);
       return [
-        s('rect', { x: middle - bar / 2, width: bar, y: y(one.interest), height: Math.max(base - y(one.interest), 0), fill: 'var(--out)' }),
-        s('rect', { x: middle - bar / 2, width: bar, y: y(one.interest + paid), height: Math.max(y(one.interest) - y(one.interest + paid) - 1.5, 0), fill: 'var(--kept)', rx: Math.min(3, bar / 3) }),
+        s('g', { class: 'column', '--i': index },
+          s('rect', { x: middle - bar / 2, width: bar, y: y(one.interest), height: Math.max(base - y(one.interest), 0), fill: 'var(--out)' }),
+          s('rect', { x: middle - bar / 2, width: bar, y: y(one.interest + paid), height: Math.max(y(one.interest) - y(one.interest + paid) - 1.5, 0), fill: 'var(--kept)', rx: Math.min(3, bar / 3) })),
         (years.length - 1 - index) % every === 0 && s('text', { x: middle, y: height - 6, 'text-anchor': 'middle', class: one.year === now ? 'now' : '' }, slot * every > 40 ? one.year : `’${one.year.slice(2)}`),
         s('rect', { class: 'hit', x: middle - slot / 2, y: 0, width: slot, height, rx: 6, tabindex: 0, role: 'button', 'aria-label': `${one.year}: interest ${euros(one.interest)}, paid back ${euros(paid)}. Show its months`,
           onclick: () => open(one.year), onkeydown: (event) => event.key === 'Enter' && open(one.year), onpointerenter: show, onfocus: show, onpointerleave: label.hide, onblur: label.hide }),
