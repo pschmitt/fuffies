@@ -1,0 +1,88 @@
+"""Bank accounts that Home Assistant already reads, from its sensors.
+
+It understands the attributes of the FinTS and Enable Banking components: a
+balance as the state, and a list `transactions`.
+"""
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+import httpx
+
+from . import Failed, Field, Found, Row, Source, Statement
+
+
+def joined(value):
+    return " ".join(" ".join(map(str, value)) if isinstance(value, list) else str(value or "").split())
+
+
+def row_of(entry):
+    day = entry.get("booking_date") or entry.get("date") or entry.get("value_date")
+    day, amount = date.fromisoformat(str(day)[:10]), Decimal(str(entry["amount"]))
+    if entry.get("credit_debit_indicator"):
+        amount = -abs(amount) if entry["credit_debit_indicator"] == "DBIT" else abs(amount)
+    other = entry.get("debtor_account") if amount > 0 else entry.get("creditor_account")
+    return Row(day=day, amount=amount, payee=joined(entry.get("counterparty") or entry.get("applicant_name")),
+               note=joined(entry.get("remittance_information") or entry.get("purpose")),
+               iban=joined(entry.get("applicant_iban") or other).replace(" ", ""),
+               pending=(entry.get("status") or "BOOK") != "BOOK")
+
+
+class HomeAssistant(Source):
+    kind = "homeassistant"
+    title = "Home Assistant"
+    about = "Bank sensors of the FinTS and Enable Banking components. Needs a long-lived access token."
+    every = 10
+    fields = (
+        Field("url", "Address", hint="http://homeassistant.local:8123"),
+        Field("token", "Access token", "secret"),
+        Field("entities", "Balance sensors", "lines", "One per line, like sensor.checking_balance"),
+    )
+
+    def fetch(self, since, answer=None):
+        found, notes = Found(), []
+        with httpx.Client(base_url=self.config["url"].rstrip("/"), timeout=30,
+                          headers={"Authorization": f"Bearer {self.config['token']}"}) as client:
+            for entity in self.config["entities"].split():
+                try:
+                    answer = client.get(f"/api/states/{entity}")
+                except httpx.HTTPError as error:
+                    raise Failed("Home Assistant does not answer.") from error
+                if answer.status_code == 401:
+                    raise Failed("Home Assistant refuses the access token.")
+                if answer.status_code == 404:
+                    notes.append(f"There is no {entity}.")
+                    continue
+                answer.raise_for_status()
+                statement = self.statement(entity, answer.json(), notes)
+                if statement:
+                    found.statements.append(statement)
+        found.note = " ".join(notes)
+        return found
+
+    def statement(self, entity, state, notes):
+        attributes = state.get("attributes", {})
+        name = attributes.get("friendly_name") or entity
+        try:
+            balance = Decimal(str(state["state"]))
+        except InvalidOperation:
+            notes.append(f"{name} is {state['state']}.")
+            return None
+        listed = attributes.get("transactions")
+        try:
+            rows = [r for r in map(row_of, listed or []) if r.amount and r.day <= date.today()]
+        except (ValueError, KeyError, InvalidOperation):
+            notes.append(f"{name} lists a booking without a day or an amount.")
+            return None
+        left = attributes.get("consent_days_remaining")
+        if isinstance(left, int | float) and left < 14:
+            notes.append(f"The consent for {name} ends in {left:.0f} days.")
+        # FinTS also shows an empty list when it could not fetch, and both keep old lists on errors.
+        good = bool(rows) and not attributes.get("stale")
+        reference = attributes.get("reference_date")
+        return Statement(
+            key=joined(attributes.get("iban")).replace(" ", "") or entity, name=name, rows=rows,
+            since=min(r.day for r in rows) if good else None,
+            balance=None if attributes.get("stale") else balance,
+            balance_day=date.fromisoformat(str(reference)[:10]) if reference else None,
+            currency=attributes.get("unit_of_measurement") or "EUR")

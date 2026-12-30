@@ -4,6 +4,7 @@ import calendar
 import csv
 import io
 import statistics
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -35,7 +36,8 @@ class Live:
     bookings: list = field(default_factory=list)
     was: dict = field(default_factory=dict)  # ledger booking -> id it had while it was provisional
     wallets: list = field(default_factory=list)
-    prices: dict = field(default_factory=dict)  # currency -> (price, day)
+    prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
+    openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
 
 
 def shift(month, by):
@@ -69,13 +71,21 @@ class Views:
         for booking in self.bookings:
             self.by_month[booking.day.strftime("%Y-%m")].append(booking)
         self.first_month = min(self.by_month, default=self.month)
-        self.provisional = defaultdict(Decimal)
-        for b in self.live.bookings:
-            self.provisional[b.accounts[0]] += b.amount
+        self.provisional = defaultdict(list)  # account -> [(month, euros)]
+        self.first, self.last = dict(ledger.first), dict(ledger.last)
+        for b in sorted(self.live.bookings, key=lambda b: b.day):
+            for account, amount in b.effect.items():
+                self.provisional[account].append((b.day.strftime("%Y-%m"), amount))
+                self.first.setdefault(account, b.day.isoformat())
+                self.last[account] = max(self.last.get(account, ""), b.day.isoformat())
+        for account in self.live.openings:
+            self.first.setdefault(account, self.today.isoformat())
+            self.last.setdefault(account, self.today.isoformat())
+        self.account_names = sorted({*ledger.accounts, *self.live.openings})
 
     def names_of(self, booking):
         """Every id a booking has had: a choice made while it was provisional stays."""
-        return [i for i in (booking.id, booking.was, self.live.was.get(booking.id)) if i]
+        return [booking.id, *(booking.was or "").split(), *(self.live.was.get(booking.id) or "").split()]
 
     def _apply(self, booking):
         if booking.kind not in ("expense", "income") or not booking.splits:
@@ -150,7 +160,7 @@ class Views:
             "expected": euro(out + max(whole - until_now, to_come)) if current else None,
             "categories": categories, "incomes": ranked(income, self.category_name),
             "shared": {
-                "balance": euro(total(self.balance(a, month) for a in self.ledger.accounts if is_shared(a))),
+                "balance": euro(total(self.balance(a, month) for a in self.account_names if is_shared(a))),
                 "spent": euro(total(joint_out.values())), "youPaidIn": euro(paid_in),
                 "othersPaidIn": euro(total(joint_in.values())),
                 "categories": ranked(joint_out, self.category_name)} if self.has_shared else None,
@@ -159,7 +169,7 @@ class Views:
 
     @cached_property
     def has_shared(self):
-        return any(is_shared(a) for a in self.ledger.accounts)
+        return any(is_shared(a) for a in self.account_names)
 
     def months(self, count, until=None, category=None):
         until = until or self.month
@@ -201,11 +211,11 @@ class Views:
         return sorted(rows, key=lambda r: (r["limit"] is None, -max(r["usual"], r["spent"])))
 
     def goals(self):
-        own = [a for a in self.ledger.accounts if not is_shared(a) and a not in self.ledger.holding_accounts]
+        own = [a for a in self.account_names if not is_shared(a) and a not in self.ledger.holding_accounts]
         cash = total(self.balance(a) for a in own)
         out = []
         for goal in self.decided.goals:
-            saved = self.balance(goal["account"]) if goal["account"] in self.ledger.positions else cash
+            saved = self.balance(goal["account"]) if goal["account"] in self.account_names else cash
             missing = max(Decimal(str(goal["target"])) - saved, ZERO)
             left = None
             if goal["due"]:
@@ -222,9 +232,10 @@ class Views:
     def price(self, currency, month=None):
         """The ledger's price, or a newer one from a source. (None, None) if nobody knows."""
         price, day = self.ledger.price(currency, month)
-        fresh = self.live.prices.get(currency)
-        if fresh and (month is None or month >= fresh[1][:7]) and (day is None or fresh[1] >= day):
-            return fresh
+        known = self.live.prices.get(currency, ())
+        index = len(known) if month is None else bisect_right(known, f"{month}-31", key=lambda p: p[0])
+        if index and (day is None or known[index - 1][0] >= day):
+            return known[index - 1][::-1]
         return price, day
 
     def holdings(self, account, month=None):
@@ -236,7 +247,9 @@ class Views:
         return out
 
     def balance(self, account, month=None):
-        extra = self.provisional.get(account, ZERO) if month is None or month >= self.month else ZERO
+        extra = total(n for m, n in self.provisional.get(account, ()) if month is None or m <= month)
+        if account not in self.ledger.positions:
+            return self.live.openings.get(account, ZERO) + extra
         return total(h[5] for h in self.holdings(account, month)) + extra
 
     def wealth(self, first=None, until=None):
@@ -244,7 +257,7 @@ class Views:
         month, series = max(month, self.first_month), []
         while month <= until:
             cash = invested = joint = ZERO
-            for account in self.ledger.accounts:
+            for account in self.account_names:
                 value = self.balance(account, month)
                 if is_shared(account):
                     joint += value
@@ -274,16 +287,16 @@ class Views:
                      "price": float(p) if p is not None else None, "priceDay": day, "value": euro(v)}
                     for c, u, cost, p, day, v in rows if c != BASE]
         out = []
-        for account in self.ledger.accounts:
+        for account in self.account_names:
             parts = [p for p in account.split(":")[1:] if p != "Joint"]
-            rows = self.holdings(account)
+            rows = self.holdings(account) if account in self.ledger.positions else []
             out.append({
                 "id": account, "bank": spaced(parts[0]), "name": spaced(":".join(parts[1:]) or parts[0]),
                 "shared": is_shared(account), "atCost": any(h[0] != BASE and h[3] is None for h in rows),
                 "invested": account in self.ledger.holding_accounts, "holdings": held(rows),
                 "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
-                "pending": euro(self.provisional.get(account, ZERO)),
-                "first": self.ledger.first[account], "last": self.ledger.last[account]})
+                "pending": euro(total(n for _, n in self.provisional.get(account, ()))),
+                "first": self.first[account], "last": self.last[account]})
         for w in self.live.wallets:
             price, day = self.price(w["currency"])
             units, value = w["days"][-1][1], self.wallet_value(w)

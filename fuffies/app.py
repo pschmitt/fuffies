@@ -21,11 +21,14 @@ from starlette.routing import Route
 
 from . import __version__
 from .auth import FLOW, FLOW_SECONDS, SESSION, Auth
+from .feed import Feed, Overlay, suggest
 from .inbox import LARGEST, Inbox
 from .ledger import Ledger
 from .openapi import document
 from .patterns import payee_key
 from .pay import clean_iban, transfer
+from .runner import FILES, Runner
+from .sources import Failed
 from .store import SESSION_DAYS, Store
 from .views import SHARED_CATEGORY, Live, Views
 
@@ -48,11 +51,11 @@ class Problem(Exception):
 class State:
     """Keeps the ledger in memory and every computed answer until something changes."""
 
-    def __init__(self, path, store):
-        self.path, self.store = Path(path), store
+    def __init__(self, path, store, feed):
+        self.path, self.store, self.feed = Path(path), store, feed
         self.ledger = self.views = self.stamp = None
         self.key, self.answers = None, {}
-        self.live, self.live_version = Live(), 0
+        self.overlay = Overlay(Live())
         self.lock = asyncio.Lock()
 
     def files(self):
@@ -62,9 +65,9 @@ class State:
     async def refresh(self):
         """Load the ledger again when its files changed. The old one answers meanwhile."""
         stamp = await run_in_threadpool(self.files)
-        if stamp != self.stamp:
+        if stamp != self.stamp or self.ledger is None:
             ledger = await run_in_threadpool(Ledger, self.path)
-            if ledger.errors and self.ledger is not None:
+            if self.ledger is not None and (ledger.errors or not (ledger.files or not self.ledger.files)):
                 log.warning("ledger has %d errors, keeping the previous one", len(ledger.errors))
             else:
                 self.ledger = ledger
@@ -73,11 +76,12 @@ class State:
             self.stamp = await run_in_threadpool(self.files) if self.ledger is ledger else stamp
 
     async def current(self):
-        key = (self.stamp, self.store.version, self.live_version, date.today())
+        key = (self.stamp, self.store.version, self.feed.version, date.today())
         if key != self.key:
             async with self.lock:
                 if key != self.key:
-                    self.views = await run_in_threadpool(Views, self.ledger, self.store.decided(), self.live)
+                    self.overlay = await run_in_threadpool(self.feed.overlay, self.ledger)
+                    self.views = await run_in_threadpool(Views, self.ledger, self.store.decided(), self.overlay.live)
                     self.key, self.answers = key, {}
         return self.views
 
@@ -230,7 +234,7 @@ async def save_goal(request):
     name, account, due = str(data.get("name") or "").strip()[:80], data.get("account") or None, data.get("due") or None
     if not name:
         raise Problem(400, "the goal needs a name")
-    if account is not None and account not in views.ledger.positions:
+    if account is not None and account not in views.account_names:
         raise Problem(400, "unknown account")
     try:
         due = date.fromisoformat(due).isoformat() if due else None
@@ -287,7 +291,130 @@ async def uploads(request):
         name = await run_in_threadpool(inbox.add, request.query_params.get("name", ""), bytes(content))
     except ValueError as error:
         raise Problem(400, str(error)) from None
+    request.app.state.runner.wake.set()
     return JSONResponse({"id": name}, 201)
+
+
+# --- sources ---------------------------------------------------------------
+
+def person(request):
+    if request.scope["fuffies.right"] != "person":
+        raise Problem(403, "sign in to change this")
+
+
+def source_of(request):
+    source = request.app.state.data.feed.source(request.path_params["id"])
+    if source is None:
+        raise Problem(404, "no such source")
+    return source
+
+
+def config_from(kind, given, old=None):
+    """The values of a source's form. An empty secret keeps the old one."""
+    config = {}
+    for f in kind.fields:
+        value = given.get(f.name)
+        value = "" if value is None else str(value).strip()
+        if not value and f.kind == "secret":
+            value = (old or {}).get(f.name, "")
+        if f.needed and not value and not f.default:
+            raise Problem(400, f"{f.label} is missing")
+        if f.choices and value and value not in [c[0] for c in f.choices]:
+            raise Problem(400, f"{f.label}: unknown choice")
+        config[f.name] = value or f.default
+    if kind.kind == "folder" and not any(Path(config["path"]).resolve().is_relative_to(Path(root).resolve())
+                                         for root in os.environ.get("FUFFIES_FOLDERS", "").split(":") if root):
+        raise Problem(400, "this server does not let Fuffies read that folder")
+    try:
+        kind(config, {}).check()
+    except Failed as error:
+        raise Problem(400, str(error)) from None
+    return config
+
+
+async def sources(request):
+    state, runner = request.app.state.data, request.app.state.runner
+    if request.method == "GET":
+        views = await state.current()
+        answer = await run_in_threadpool(runner.describe, state.overlay.reports)
+        for s in answer["sources"]:
+            for t in s["streams"]:
+                t["suggest"] = None
+                if t["account"] is None and not t["wallet"]:
+                    rows = await run_in_threadpool(state.feed.rows, s["id"], t["key"])
+                    t["suggest"] = await run_in_threadpool(suggest, views.ledger, rows)
+        return JSONResponse(answer)
+    person(request)
+    data = await body_of(request)
+    kind = runner.kinds.get(data.get("kind"))
+    if kind is None:
+        raise Problem(400, "unknown kind of source")
+    name = str(data.get("name") or "").strip()[:60] or kind.title
+    number = state.feed.add_source(kind.kind, name, config_from(kind, data.get("config") or {}))
+    runner.start(number)
+    return JSONResponse({"id": number}, 201)
+
+
+async def attention(request):
+    """How many sources need the user or do not work."""
+    states = [s["state"] for s in request.app.state.data.feed.sources()]
+    return JSONResponse({"count": sum(s in ("asks", "failed") for s in states), "asks": states.count("asks")})
+
+
+async def change_source(request):
+    person(request)
+    state, runner, source = request.app.state.data, request.app.state.runner, source_of(request)
+    if source["fixed"]:
+        raise Problem(409, "this source is part of the server's configuration")
+    if request.method == "DELETE":
+        state.feed.drop_source(source["id"])
+        return Response(status_code=204)
+    data = await body_of(request)
+    config = config_from(runner.kinds[source["kind"]], data.get("config") or {}, source["config"])
+    name = str(data.get("name") or "").strip()[:60] or source["name"]
+    state.feed.change_source(source["id"], name=name, config=config, state="new", message="", question=None)
+    runner.start(source["id"])
+    return Response(status_code=204)
+
+
+async def run_source(request):
+    source = source_of(request)
+    if source["kind"] == FILES:
+        raise Problem(409, "files are read as soon as you add them")
+    request.app.state.runner.start(source["id"])
+    return Response(status_code=202)
+
+
+async def answer_source(request):
+    person(request)
+    source, text = source_of(request), str((await body_of(request)).get("text") or "").strip()[:200]
+    if source["state"] != "asks":
+        raise Problem(409, "this source asks nothing")
+    request.app.state.runner.start(source["id"], text)
+    return Response(status_code=202)
+
+
+async def answer_link(request):
+    """The query string a bank sent the user back with."""
+    person(request)
+    if request.app.state.runner.answer_link(str((await body_of(request)).get("query") or "")[:4000]) is None:
+        raise Problem(404, "no bank connection waits for this")
+    return Response(status_code=202)
+
+
+ACCOUNT = re.compile(r"(Assets|Liabilities)(:[A-Z0-9][\w-]*)+$")
+
+
+async def assign_stream(request):
+    person(request)
+    state, source, data = request.app.state.data, source_of(request), await body_of(request)
+    key, account = data.get("key"), data.get("account")
+    if (source["id"], key) not in [(s["source"], s["key"]) for s in state.feed.streams()]:
+        raise Problem(404, "no such account at this source")
+    if account and account != key and not ACCOUNT.fullmatch(account):
+        raise Problem(400, "an account looks like Assets:Bank:Checking")
+    state.feed.assign(source["id"], key, account)
+    return Response(status_code=204)
 
 
 # --- access tokens ---------------------------------------------------------
@@ -447,19 +574,25 @@ def create_app(ledger=None, database=None, auth=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     env = os.environ
     store = Store(database or env.get("FUFFIES_DATABASE", "fuffies.sqlite"))
-    state = State(ledger or env.get("FUFFIES_LEDGER", "main.beancount"), store)
+    feed = Feed(store)
+    state = State(ledger or env.get("FUFFIES_LEDGER", "main.beancount"), store, feed)
+    inbox, hosts = Inbox(env.get("FUFFIES_INBOX")), env.get("FUFFIES_HOSTS", "").split()
     auth = auth or Auth(
         store, issuer=env.get("FUFFIES_OIDC_ISSUER"), client_id=env.get("FUFFIES_OIDC_CLIENT", "fuffies"),
-        client_secret=secret("FUFFIES_OIDC_SECRET_FILE"), hosts=env.get("FUFFIES_HOSTS", "").split(),
+        client_secret=secret("FUFFIES_OIDC_SECRET_FILE"), hosts=hosts,
         tokens=(secret("FUFFIES_API_TOKENS_FILE") or "").split(), dev_user=env.get("FUFFIES_DEV_USER"))
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         await state.refresh()
         await state.current()
-        task = asyncio.create_task(state.watch())
+        address = f"https://{hosts[0]}" if hosts else None
+        app.state.runner = Runner(feed, state, inbox, env.get("FUFFIES_SOURCES"), address)
+        tasks = [asyncio.create_task(state.watch()), asyncio.create_task(app.state.runner.loop())]
         yield
-        task.cancel()
+        app.state.runner.close()
+        for task in tasks:
+            task.cancel()
 
     api = "/api/v1"
     app = Starlette(lifespan=lifespan, exception_handlers={Problem: problem}, middleware=[Middleware(Guard)], routes=[
@@ -483,6 +616,13 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/recipients/{{iban}}", forget_recipient, methods=["DELETE"]),
         Route(f"{api}/transfers", pay, methods=["POST"]),
         Route(f"{api}/uploads", uploads, methods=["GET", "POST"]),
+        Route(f"{api}/sources", sources, methods=["GET", "POST"]),
+        Route(f"{api}/sources/attention", attention),
+        Route(f"{api}/sources/link", answer_link, methods=["POST"]),
+        Route(f"{api}/sources/{{id:int}}", change_source, methods=["PUT", "DELETE"]),
+        Route(f"{api}/sources/{{id:int}}/run", run_source, methods=["POST"]),
+        Route(f"{api}/sources/{{id:int}}/answer", answer_source, methods=["POST"]),
+        Route(f"{api}/sources/{{id:int}}/account", assign_stream, methods=["PUT"]),
         Route(f"{api}/tokens", tokens, methods=["GET", "POST"]),
         Route(f"{api}/tokens/{{id:int}}", tokens, methods=["DELETE"]),
         Route(f"{api}/settings", settings, methods=["GET", "PATCH"]),
@@ -499,5 +639,5 @@ def create_app(ledger=None, database=None, auth=None):
         Route("/{path:path}", top_level),
     ])
     app.state.data, app.state.auth, app.state.files = state, auth, Files(WEB)
-    app.state.inbox = Inbox(env.get("FUFFIES_INBOX"))
+    app.state.inbox = inbox
     return app

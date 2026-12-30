@@ -7,6 +7,7 @@ import { monthView } from './month.js';
 import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
+import { sourcesView, takeShared } from './sources.js';
 import { app, draw, KINDS, problem, row, sheet, toast } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
 
@@ -27,6 +28,7 @@ function frame() {
     h('div', { class: 'bar' },
       h('a', { class: 'brand wide', href: '/' }, h('img', { src: asset('icons/logo.svg'), alt: '', width: 40, height: 40 }), 'Fuffies'),
       tabs,
+      h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: () => openSettings(names) })),
     main);
@@ -63,6 +65,29 @@ async function showMonth(params, mine) {
     document.title = `${monthName(data.summary.month)} | Fuffies`;
     paint(() => { const { view, draw } = monthView(data); main.replaceChildren(...view); draw(); });
   });
+}
+
+async function showSources(params, mine) {
+  document.title = 'Sources | Fuffies';
+  if (params.has('shared')) { history.replaceState(null, '', '/sources'); await takeShared(); }
+  frame();
+  await sourcesView(main, () => mine === visit);
+}
+
+/** The bank sent the user back here. Its answer must not stay in the address. */
+async function connect() {
+  const query = location.search.slice(1);
+  history.replaceState(null, '', '/sources');
+  try { await call('/sources/link', { method: 'POST', body: { query } }); } catch (error) { problem(error); }
+  await route();
+}
+
+/** A dot on the sources button while something there needs the user. */
+async function attention() {
+  try {
+    const { count: open } = await call('/sources/attention');
+    document.querySelector('.bar [href="/sources"]')?.classList.toggle('dot', open > 0);
+  } catch { /* the page itself says what is wrong */ }
 }
 
 async function showPlan(_params, mine) {
@@ -230,7 +255,7 @@ async function route() {
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }
-  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth }[location.pathname] || showMonth;
+  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/connect': connect }[location.pathname] || showMonth;
   try {
     if (view === showBookings) frame();
     const task = view(params, mine);
@@ -243,6 +268,7 @@ async function route() {
 Object.assign(app, { go, door, refresh, route, openBooking });
 look();
 addEventListener('popstate', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && location.pathname !== '/bookings' && !document.querySelector('dialog')) route(); });
-route();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources'].includes(location.pathname) && !document.querySelector('dialog')) route(); });
+route().then(attention);
+setInterval(() => { if (!document.hidden) attention(); }, 120000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

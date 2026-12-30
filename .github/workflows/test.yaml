@@ -15,5 +15,5 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: pipx run ruff check .
-      - run: python3 -m venv .venv && .venv/bin/pip install beancount cryptography httpx pyjwt pytest segno starlette uvicorn
+      - run: python3 -m venv .venv && .venv/bin/pip install . pytest reportlab
       - run: .venv/bin/python -m pytest -q

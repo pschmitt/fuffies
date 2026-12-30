@@ -1,6 +1,7 @@
 {
   lib,
   python3,
+  cacert,
   runCommand,
   makeWrapper,
 }:
@@ -10,10 +11,14 @@ let
       beancount
       cryptography
       httpx
+      pillow
       pyjwt
+      pypdf
+      pypdfium2
       segno
       starlette
       uvicorn
+      watchfiles
     ];
   source = lib.fileset.toSource {
     root = ../.;
@@ -26,7 +31,14 @@ let
   };
   # Its own interpreter, because the server starts the ledger reader with it.
   python = python3.withPackages requirements;
-  testPython = python3.withPackages (p: requirements p ++ [ p.pytest ]);
+  testPython = python3.withPackages (
+    p:
+    requirements p
+    ++ [
+      p.pytest
+      p.reportlab
+    ]
+  );
 in
 runCommand "fuffies-0.1.0"
   {
@@ -46,7 +58,8 @@ runCommand "fuffies-0.1.0"
   }
   ''
     cp -r ${source} work && chmod -R u+w work && cd work
-    HOME=$TMPDIR ${testPython}/bin/python -m pytest -q -p no:cacheprovider
+    HOME=$TMPDIR SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt \
+      ${testPython}/bin/python -m pytest -q -p no:cacheprovider
 
     mkdir -p $out/share/fuffies $out/bin
     cp -r fuffies web $out/share/fuffies/

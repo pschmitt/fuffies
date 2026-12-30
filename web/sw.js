@@ -23,6 +23,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  if (request.method === 'POST' && url.origin === location.origin && url.pathname === '/share') {
+    event.respondWith((async () => { // files from another app; sources.js sends them on
+      const files = (await request.formData()).getAll('files').filter((file) => file instanceof File && file.size <= 25 * 1024 * 1024);
+      const cache = await caches.open('shared');
+      await Promise.all(files.slice(0, 20).map((file, n) => cache.put(`/shared/${n}?name=${encodeURIComponent(file.name)}`, new Response(file))));
+      return Response.redirect('/sources?shared', 303);
+    })());
+    return;
+  }
   if (request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith(BASE)) {
     event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));

@@ -63,6 +63,20 @@ def document(base, shared_category):
             "/uploads": {
                 **path("Files added, newest first"),
                 **path("Add a file; its content is the body", query("name", about="with its ending"), method="post")},
+            "/sources": {
+                **path("Where bookings come from, and how each account compares with the ledger"),
+                **path("Connect a source", method="post", body={
+                    "kind": {"type": "string"}, "name": {"type": "string"}, "config": {"type": "object"}})},
+            "/sources/attention": path("How many sources need you or do not work"),
+            "/sources/{id}": {**path("Change a source; an empty secret keeps the old one", number, method="put", body={
+                "name": {"type": "string"}, "config": {"type": "object"}}),
+                **path("Remove a source", number, method="delete")},
+            "/sources/{id}/run": path("Fetch now", number, method="post"),
+            "/sources/{id}/answer": path("Answer what a source asked", number, method="post", body={
+                "text": {"type": "string"}}),
+            "/sources/{id}/account": path("Say which account of the ledger it is", number, method="put", body={
+                "key": {"type": "string"},
+                "account": {"type": ["string", "null"], "description": "empty leaves it out"}}),
             "/settings": {
                 **path("Monthly amount and rules"),
                 **path("Set the monthly amount", method="patch", body={"allowance": {"type": ["number", "null"]}})},

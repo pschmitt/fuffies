@@ -107,6 +107,9 @@ class Source(ABC):
     def __init__(self, config: dict, memory: dict):
         self.config, self.memory = config, memory
 
+    def check(self):  # noqa: B027
+        """Raises Failed if the values cannot be right. Called before they are stored."""
+
     @abstractmethod
     def fetch(self, since: date, answer: str | None = None) -> Found:
         """Everything from `since` on, or as far back as the source goes.

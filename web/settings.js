@@ -58,6 +58,7 @@ export async function openSettings(categories) {
     h('div', { class: 'buttons' }, h('button', { class: 'plain', onclick: async () => {
       try { await call('/logout', { method: 'POST' }); } catch { /* signed out already */ }
       await self.caches?.delete('answers');
+      await self.caches?.delete('shared');
       dialog.close(); app.door();
     } }, 'Sign out')),
     h('p', { class: 'small quiet' }, `Signed in as ${me.name}. Version ${me.version}.`));

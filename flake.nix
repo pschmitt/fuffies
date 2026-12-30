@@ -40,7 +40,14 @@
 
           devShells.default = pkgs.mkShell {
             packages = [
-              (pkgs.python3.withPackages (p: fuffies.passthru.requirements p ++ [ p.pytest ]))
+              (pkgs.python3.withPackages (
+                p:
+                fuffies.passthru.requirements p
+                ++ [
+                  p.pytest
+                  p.reportlab
+                ]
+              ))
               pkgs.deadnix
               pkgs.nixfmt
               pkgs.ruff

@@ -25,6 +25,7 @@ export const icons = {
   plan: icon('<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 15l2.5 2.5L16 13"/>'),
   pay: icon('<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>'),
   settings: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  sources: icon('<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M3.5 14v4a2.5 2.5 0 002.5 2.5h12a2.5 2.5 0 002.5-2.5v-4"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
   back: icon('<path d="M14.5 5l-7 7 7 7"/>'),

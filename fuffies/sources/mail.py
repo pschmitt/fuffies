@@ -1,0 +1,163 @@
+"""Statements that arrive by email. The mailbox is only read: nothing is marked, moved or deleted.
+
+A sender's address proves nothing, so only attached files are read, the way an
+uploaded file is. Links in a mail are never opened. The app puts
+the AI for PDF files, if one is set up, into the config as `reader`.
+"""
+
+import base64
+import email
+import email.policy
+import imaplib
+import re
+import ssl
+from datetime import date
+from pathlib import Path
+
+from ..documents import LARGEST, Shelf
+from ..inbox import KINDS
+from . import Failed, Field, Found, Source
+
+MAILS = 200  # looked at in one run, the rest follows in the next
+FILES = 20  # in one mail
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def mailbox_name(name):
+    """A folder's name as IMAP wants it: letters outside of ASCII in modified UTF-7, in quotes."""
+    if re.search(r"[\r\n\x00]", name):
+        raise Failed("The folder's name cannot be right.")
+
+    def pack(hit):
+        packed = base64.b64encode(hit[0].encode("utf-16-be")).rstrip(b"=").replace(b"/", b",")
+        return f"&{packed.decode()}-"
+    name = re.sub(r"[^\x20-\x7e]+", pack, name.replace("&", "&-"))
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+class Mail(Source):
+    kind = "mail"
+    title = "Email (IMAP)"
+    about = "Reads statements attached to emails in one folder of your mailbox."
+    every = 30
+    fields = (
+        Field("server", "Mail server", hint="For example imap.example.com. The connection is always encrypted."),
+        Field("user", "User name"),
+        Field("password", "Password", kind="secret", hint="Take one for this app only if your mail provider has them."),
+        Field("folder", "Folder", default="INBOX", needed=False),
+        Field("senders", "Only from", needed=False,
+              hint="Addresses or parts of them, separated by commas. PDF files are only read if this is set, "
+                   "because they go to the AI."),
+    )
+
+    def _connect(self):
+        server, _, port = self.config["server"].strip().partition(":")
+        if port and not port.isdigit():
+            raise Failed("The mail server's name cannot be right.")
+        try:
+            client = imaplib.IMAP4_SSL(server, int(port or 993), ssl_context=ssl.create_default_context(), timeout=60)
+        except ssl.SSLError:
+            raise Failed("The mail server's certificate is not valid.") from None
+        except (OSError, imaplib.IMAP4.error):
+            raise Failed("The mail server does not answer.") from None
+        return client
+
+    def fetch(self, since: date, answer: str | None = None) -> Found:
+        client = self._connect()
+        try:
+            try:
+                client.login(self.config["user"], self.config["password"])
+            except UnicodeEncodeError:
+                raise Failed("The mail server cannot take this password: it has letters beyond ASCII.") from None
+            except imaplib.IMAP4.error:
+                raise Failed("The mail server refuses the user name or the password.") from None
+            state, _ = client.select(mailbox_name(self.config.get("folder") or "INBOX"), readonly=True)
+            if state != "OK":
+                raise Failed("The mailbox has no such folder.")
+            return self._read(client, since)
+        except (imaplib.IMAP4.error, OSError):
+            raise Failed("The connection to the mail server broke off.") from None
+        finally:
+            try:
+                client.logout()
+            except (imaplib.IMAP4.error, OSError):
+                pass
+
+    def _read(self, client, since):
+        validity = (client.response("UIDVALIDITY")[1] or [None])[0]
+        validity = validity.decode() if isinstance(validity, bytes) else str(validity)
+        if self.memory.get("validity") != validity:  # the server numbered its mails anew
+            self.memory.update(validity=validity, last=0)
+        shelf, ai = Shelf(self.memory), self.config.get("reader")
+        numbers = self._search(client, since)
+        problems, late, away = [], len(numbers[MAILS:]), ""
+        for number in numbers[:MAILS]:
+            try:
+                problems += self._mail(client, number, shelf, ai)
+            except Failed as error:
+                if not getattr(error, "again", False):
+                    raise
+                away = str(error)
+                break
+            self.memory["last"] = number
+        note = []
+        if problems:
+            more = f", and {len(problems) - 1} more" if len(problems) > 1 else ""
+            note.append(f"{problems[0][0]} could not be read: {problems[0][1]}{more}.")
+        if away:
+            note.append(f"The rest waits: {away}.")
+        elif late:
+            note.append(f"{late} emails follow in the next run.")
+        return Found(statements=shelf.statements(), note=" ".join(note))
+
+    def _senders(self):
+        senders = [s.strip() for s in (self.config.get("senders") or "").split(",") if s.strip()]
+        if any(re.search(r'["\\\r\n]|[^\x20-\x7e]', s) for s in senders):
+            raise Failed("A sender's address cannot be right.")
+        return senders
+
+    def _search(self, client, since):
+        last, found = self.memory.get("last", 0), set()
+        day = f"{since.day}-{MONTHS[since.month - 1]}-{since.year}"
+        for sender in self._senders() or [""]:
+            terms = ["UID", f"{last + 1}:*", "SINCE", day, *(["FROM", f'"{sender}"'] if sender else [])]
+            state, data = client.uid("SEARCH", *terms)
+            if state != "OK":
+                raise Failed("The mail server cannot search this folder.")
+            found |= {int(n) for n in (data[0] or b"").split()}
+        return sorted(n for n in found if n > last)  # "n:*" also gives the last mail
+
+    def _mail(self, client, number, shelf, ai):
+        """Reads the files of one mail; returns [(name, problem)]."""
+        state, data = client.uid("FETCH", str(number), "(RFC822.SIZE)")
+        size = re.search(rb"RFC822\.SIZE (\d+)", b" ".join(
+            d if isinstance(d, bytes) else d[0] for d in data if d)) if state == "OK" else None
+        if not size:
+            return []  # it was deleted meanwhile
+        if int(size[1]) > 2 * LARGEST:
+            return [("A very large email", "it is over the limit")]
+        state, data = client.uid("FETCH", str(number), "(BODY.PEEK[])")
+        raw = next((d[1] for d in data if isinstance(d, tuple)), None)
+        if state != "OK" or raw is None:
+            return []
+        problems, count = [], 0
+        for part in email.message_from_bytes(raw, policy=email.policy.default).walk():
+            name = Path(str(part.get_filename() or "").replace("\\", "/")).name
+            if part.is_multipart() or Path(name).suffix.lower() not in KINDS:
+                continue
+            try:
+                content = part.get_payload(decode=True) or b""
+            except (ValueError, LookupError):
+                continue
+            if content.startswith(b"%PDF") and not self._senders():
+                continue
+            count += 1
+            if count > FILES:
+                problems.append((name, "the email has too many files"))
+                break
+            digest = shelf.digest(content)
+            if content and not shelf.has(digest, ai):
+                problem = shelf.add(digest, name, content, ai)
+                if problem:
+                    problems.append((name[:60], problem))
+        return problems

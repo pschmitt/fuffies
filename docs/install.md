@@ -1,8 +1,9 @@
 # Install
 
-Fuffies needs Python 3.12, a [Beancount](https://github.com/beancount/beancount)
-ledger, an OpenID Connect provider and a reverse proxy with TLS. It sets
-`Secure` cookies, so it does not work over plain HTTP.
+Fuffies needs Python 3.12, an OpenID Connect provider and a reverse proxy with TLS. It sets
+`Secure` cookies, so it does not work over plain HTTP. A
+[Beancount](https://github.com/beancount/beancount) ledger is the best base; without
+one the app starts empty and lives from its [sources](sources.md).
 
 ## NixOS
 
@@ -31,8 +32,9 @@ The service listens on `127.0.0.1:5050`. By default it runs as its own user
 ## Anywhere else
 
 ```sh
+git clone https://github.com/pschmitt/fuffies && cd fuffies
 python -m venv .venv
-.venv/bin/pip install beancount cryptography httpx pyjwt segno starlette uvicorn
+.venv/bin/pip install .
 .venv/bin/python -m uvicorn --factory fuffies.app:create_app --port 5050
 ```
 
@@ -41,6 +43,8 @@ python -m venv .venv
 | `FUFFIES_LEDGER` | path of the Beancount ledger, only ever read |
 | `FUFFIES_DATABASE` | SQLite file for your categories, rules, limits, goals and tokens |
 | `FUFFIES_INBOX` | folder for files added in the app; without it the app takes none |
+| `FUFFIES_FOLDERS` | folders the app may watch, separated by colons |
+| `FUFFIES_SOURCES` | TOML file with [sources](sources.md) and the AI for PDF files |
 | `FUFFIES_HOSTS` | host names people use, separated by spaces |
 | `FUFFIES_OIDC_ISSUER` | issuer, as in its discovery document |
 | `FUFFIES_OIDC_CLIENT` | client id, `fuffies` by default |

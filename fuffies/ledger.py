@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import NamedTuple
 
 BASE = "EUR"
@@ -53,6 +54,7 @@ class Booking:
     was: str | None = None  # id of the provisional booking this one replaced
     pending: bool = False
     units: dict[str, Decimal] = field(default_factory=dict)  # coins and shares that moved
+    effect: dict[str, Decimal] = field(default_factory=dict)  # account -> euros, for bookings not in the ledger
 
 
 def humanise(name):
@@ -151,8 +153,18 @@ class Position:
         return (self.units[index - 1], self.cost[index - 1]) if index else (ZERO, ZERO)
 
 
+# For people without a ledger: what bookings from their banks can be.
+STARTER = [*(f"Expenses:{name}" for name in (
+    "Cash", "Children", "Clothing", "Entertainment", "Fees", "GiftsAndDonations", "Groceries", "HealthAndDrugstore",
+    "HomeAndGarden", "Housing", "Insurance", "Restaurants", "Shopping", "Sports", "Subscriptions", "Taxes",
+    "TelephoneAndInternet", "Transport", "Travel", "Uncategorized", "Utilities")),
+    *(f"Income:{name}" for name in ("Benefits", "Gifts", "Interest", "Other", "Refunds", "Salary", "Uncategorized"))]
+
+
 def dump(path):
-    """The ledger as the reader program prints it."""
+    """The ledger as the reader program prints it. Without a ledger the app starts empty."""
+    if path is None or not Path(path).exists():
+        return {"errors": [], "files": [], "opened": STARTER, "closed": [], "prices": [], "transactions": []}
     run = subprocess.run([sys.executable, "-m", "fuffies.reader", str(path)],  # noqa: S603
                          capture_output=True, timeout=180, check=False)
     if run.returncode:
@@ -178,6 +190,7 @@ class Ledger:
             days.append(day)
             numbers.append(Decimal(number))
         self.first, self.last, self.bookings = {}, {}, []
+        self.moves = defaultdict(list)  # account -> [(booking, euros)]
         self.positions = defaultdict(lambda: defaultdict(Position))
         seen = Counter()
         for order, row in enumerate(raw["transactions"]):  # the reader prints them by date
@@ -186,11 +199,17 @@ class Ledger:
             if seen[booking.id] > 1:
                 booking.id += f"-{seen[booking.id]}"
             self.bookings.append(booking)
+            cash = defaultdict(Decimal)
             for p in postings:
                 if p.account.startswith(("Assets:", "Liabilities:")):
+                    if p.currency == BASE:
+                        cash[p.account] += p.number
                     self.positions[p.account][p.currency].add(row[0][:7], p.number, p.value or ZERO)
                     self.first.setdefault(p.account, row[0])
                     self.last[p.account] = row[0]
+            for account, number in cash.items():
+                if number:
+                    self.moves[account].append((booking, number))
         self.accounts = sorted(self.positions)
         self.holding_accounts = {a for a, held in self.positions.items() if set(held) - {BASE}}
         self.by_id = {b.id: b for b in self.bookings}

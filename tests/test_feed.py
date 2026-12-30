@@ -1,0 +1,214 @@
+"""What sources report next to the ledger: nothing twice, nothing lost, nothing invented."""
+
+import os
+import random
+from collections import Counter
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from fuffies.feed import Feed
+from fuffies.ledger import Ledger
+from fuffies.sources import Found, Row, Statement, Wallet
+from fuffies.store import Store
+from fuffies.views import Views
+
+ACCOUNT, SAVINGS = "Assets:Fernbank:Checking", "Assets:Fernbank:Savings"
+IBAN, OTHER = "DE89370400440532013000", "DE02120300000000202051"
+TODAY = date(2026, 6, 30)
+
+
+def day(n):
+    return date(2026, 6, 1) + timedelta(days=n)
+
+
+def ledger_of(tmp_path, rows, opening="100.00", name="main.beancount"):
+    """rows: (day, amount, payee, note)"""
+    text = ['option "operating_currency" "EUR"']
+    text += [f"2020-01-01 open {a}" for a in (
+        ACCOUNT, SAVINGS, "Equity:Opening-Balances", "Expenses:Groceries", "Expenses:Uncategorized",
+        "Income:Uncategorized")]
+    text.append(f'2020-01-01 * "Opening"\n  {ACCOUNT}  {opening} EUR\n  Equity:Opening-Balances')
+    for n, (when, amount, payee, note) in enumerate(rows):
+        other = "Income:Uncategorized" if Decimal(amount) > 0 else "Expenses:Groceries"
+        text.append(f'{when} * "{payee}" "{note}"\n  id: "b{n}-{when}-{amount}"\n  {ACCOUNT}  {amount} EUR\n  {other}')
+    path = tmp_path / name
+    path.write_text("\n\n".join(text) + "\n")
+    return Ledger(path)
+
+
+@pytest.fixture
+def feed(tmp_path):
+    feed = Feed(Store(tmp_path / "fuffies.db"))
+    feed.bank = feed.add_source("fints", "Bank", {})
+    return feed
+
+
+def take(feed, rows, balance=None, since=None, source=None, key=IBAN, account=ACCOUNT, until=None, whole=True):
+    since = since or (min(r.day for r in rows) if rows else None)
+    feed.take(source or feed.bank, Found([Statement(
+        key, "Checking", rows, since if whole else None, until,
+        None if balance is None else Decimal(balance))]), TODAY)
+    feed.assign(source or feed.bank, key, account)
+
+
+def shown(feed, ledger):
+    return [(b.day, b.amount, b.payee) for b in feed.overlay(ledger, TODAY).live.bookings]
+
+
+def report(feed, ledger, source=None, key=IBAN):
+    return feed.overlay(ledger, TODAY).reports[source or feed.bank, key]
+
+
+SHOP = Row(day(3), Decimal("-10.00"), "Corner Shop", "card payment")
+BAKER = Row(day(5), Decimal("-4.20"), "Bakery", "bread")
+
+
+def test_new_bookings_come_on_top_of_the_ledger(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(3), "-10.00", "Corner Shop", "card payment")])
+    take(feed, [SHOP, BAKER], "85.80")
+    assert shown(feed, ledger) == [(day(5), Decimal("-4.20"), "Bakery")]
+    assert report(feed, ledger).difference == 0
+    views = Views(ledger, feed.store.decided(), feed.overlay(ledger, TODAY).live, TODAY)
+    assert views.balance(ACCOUNT) == Decimal("85.80")
+
+
+def test_the_same_report_twice_changes_nothing(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    take(feed, [SHOP, BAKER])
+    before = feed.rows(feed.bank, IBAN)
+    take(feed, [BAKER, SHOP])
+    assert feed.rows(feed.bank, IBAN) == before
+    assert len(shown(feed, ledger)) == 2
+
+
+def test_two_equal_purchases_are_two(feed, tmp_path):
+    take(feed, [SHOP, SHOP])
+    assert len(shown(feed, ledger_of(tmp_path, []))) == 2
+    assert len(shown(feed, ledger_of(tmp_path, [(day(4), "-10.00", "CORNER SHOP 12", "")], name="b.beancount"))) == 1
+
+
+def test_export_with_another_day_and_text_replaces_the_live_one(feed, tmp_path):
+    take(feed, [SHOP], "90.00")
+    live = feed.overlay(ledger_of(tmp_path, []), TODAY).live.bookings[0]
+    feed.store.choose(live.id, "Groceries")
+    later = ledger_of(tmp_path, [(day(5), "-10.00", "CORNERSHOP GMBH", "ref 8812")], name="b.beancount")
+    overlay = feed.overlay(later, TODAY)
+    assert overlay.live.bookings == []
+    assert overlay.live.was == {later.bookings[-1].id: live.id}
+    views = Views(later, feed.store.decided(), overlay.live, TODAY)
+    assert views.by_id[later.bookings[-1].id].splits[0].category == "Groceries"  # the user's choice came along
+
+
+def test_booking_the_bank_took_back_goes(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    take(feed, [SHOP, BAKER])
+    take(feed, [SHOP], since=day(1))
+    assert shown(feed, ledger) == [(day(3), Decimal("-10.00"), "Corner Shop")]
+    take(feed, [], whole=False)  # an empty list of a bank that failed says nothing
+    assert len(shown(feed, ledger)) == 1
+
+
+def test_booking_older_than_the_list_stays(feed, tmp_path):
+    take(feed, [SHOP, BAKER])
+    take(feed, [Row(day(20), Decimal("-1.00"), "Kiosk")])
+    assert len(shown(feed, ledger_of(tmp_path, []))) == 3
+
+
+def test_pending_becomes_final_once(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    take(feed, [Row(day(3), Decimal("-10.00"), "Corner Shop", pending=True)])
+    name = feed.overlay(ledger, TODAY).live.bookings[0].id
+    take(feed, [Row(day(4), Decimal("-10.00"), "Corner Shop", "card payment 4411")], since=day(1))
+    assert [b.id for b in feed.overlay(ledger, TODAY).live.bookings] == [name]
+
+
+def test_two_sources_for_one_account(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    files = feed.add_source("files", "Files", {})
+    take(feed, [SHOP, BAKER], "85.80")
+    take(feed, [Row(day(2), Decimal("-10.00"), "CORNER SHOP", "statement text")], source=files)
+    assert sorted(a for _, a, _ in shown(feed, ledger)) == [Decimal("-10.00"), Decimal("-4.20")]
+
+
+def test_balance_tells_two_equal_amounts_days_apart(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(1), "-10.00", "Corner Shop", "")])
+    late = Row(day(10), Decimal("-10.00"), "Corner Shop")
+    take(feed, [late], "80.00")  # both happened
+    assert len(shown(feed, ledger)) == 1
+    take(feed, [late], "90.00")  # one booking with two dates
+    assert shown(feed, ledger) == []
+
+
+def test_rows_the_better_list_denies_are_left_out_and_counted(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(1), "-1.00", "A", ""), (day(25), "-2.00", "B", "")])
+    take(feed, [Row(day(10), Decimal("-7.00"), "Ghost")], "97.00")
+    assert shown(feed, ledger) == []
+    assert report(feed, ledger).left_out == 1
+    take(feed, [Row(day(10), Decimal("-7.00"), "Ghost")], "90.00")  # the bank's balance says it is real
+    assert len(shown(feed, ledger)) == 1
+
+
+def test_a_difference_is_told(feed, tmp_path):
+    take(feed, [SHOP], "50.00")
+    assert report(feed, ledger_of(tmp_path, [])).difference == Decimal("-40.00")
+
+
+def test_transfer_between_own_accounts_is_one_booking(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    take(feed, [Row(day(3), Decimal("-50.00"), "Me", "saving", iban=OTHER)])
+    take(feed, [Row(day(4), Decimal("50.00"), "Me", "saving", iban=IBAN)], key=OTHER, account=SAVINGS)
+    overlay = feed.overlay(ledger, TODAY)
+    (booking,) = overlay.live.bookings
+    assert booking.kind == "transfer" and booking.accounts == [ACCOUNT, SAVINGS]
+    views = Views(ledger, feed.store.decided(), overlay.live, TODAY)
+    assert (views.balance(ACCOUNT), views.balance(SAVINGS)) == (Decimal("50.00"), Decimal("50.00"))
+
+
+def test_account_without_a_ledger(feed, tmp_path):
+    empty = Ledger(tmp_path / "missing.beancount")
+    take(feed, [SHOP, BAKER], "500.00")
+    views = Views(empty, feed.store.decided(), feed.overlay(empty, TODAY).live, TODAY)
+    assert views.balance(ACCOUNT) == Decimal("500.00")
+    assert [a["id"] for a in views.accounts()] == [ACCOUNT]
+
+
+def test_ignored_and_new_accounts_show_nothing(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    for account in (None, ""):
+        take(feed, [SHOP], account=account)
+        assert shown(feed, ledger) == []
+
+
+def test_wallet_counts_back(feed, tmp_path):
+    feed.take(feed.bank, Found(wallets=[Wallet("w", "Cold", "BTC", Decimal("0.5"), [
+        Row(day(1), Decimal("0.2")), Row(day(4), Decimal("0.3"))])]), TODAY)
+    feed.assign(feed.bank, "w", "w")
+    (wallet,) = feed.overlay(ledger_of(tmp_path, []), TODAY).live.wallets
+    assert wallet["days"] == [(day(1).isoformat(), Decimal("0.2")), (day(4).isoformat(), Decimal("0.5"))]
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SEEDS", "6"))))
+def test_random_banks_never_show_a_booking_twice(tmp_path, seed):
+    """A bank with equal amounts, shifted days and changed texts; exports that follow later."""
+    r = random.Random(seed)  # noqa: S311
+    feed = Feed(Store(tmp_path / "fuffies.db"))
+    feed.bank = feed.add_source("fints", "Bank", {})
+    truth = sorted((r.randrange(29), Decimal(r.choice([-5, -5, -10, -10, 20, r.randint(-90, -1)])),
+                    r.choice(["Shop", "Baker", "Kiosk", "Cafe"])) for _ in range(r.randint(5, 40)))
+    truth = [(n, amount, f"{who} {k}") for k, (n, amount, who) in enumerate(truth)]
+    exported = 0
+    for now in range(3, 30, 3):
+        listed = [Row(day(n), amount, who.upper(), f"note {who}") for n, amount, who in truth if now - 14 <= n <= now]
+        booked = [t for t in truth if t[0] <= now]
+        balance = Decimal(100) + sum(t[1] for t in booked)
+        take(feed, listed, str(balance), since=day(max(0, now - 14)))
+        if r.random() < .5:
+            exported = now
+        rows = [(day(min(28, n + r.choice([0, 0, 1]))), amount, who, "") for n, amount, who in truth if n <= exported]
+        ledger = ledger_of(tmp_path, rows)
+        overlay = feed.overlay(ledger, TODAY)
+        got = Counter(b.amount for b in overlay.live.bookings) + Counter(Decimal(x[1]) for x in rows)
+        assert got == Counter(t[1] for t in booked), (seed, now, exported)
+        assert overlay.reports[feed.bank, IBAN].difference == 0

@@ -5,14 +5,15 @@ description = "A personal finance app on top of a Beancount ledger"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
-dependencies = ["beancount>=3", "cryptography", "httpx", "pyjwt", "segno", "starlette", "uvicorn"]
+dependencies = ["beancount>=3", "cryptography", "httpx", "pillow", "pyjwt", "pypdf", "pypdfium2", "segno",
+                "starlette", "uvicorn", "watchfiles"]
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["fuffies"]
+packages = ["fuffies", "fuffies.sources"]
 
 [tool.ruff]
 line-length = 120

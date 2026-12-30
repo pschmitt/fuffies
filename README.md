@@ -23,6 +23,11 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   let a rule remember the shop.
 - **Plan**: fixed costs found by themselves with their next date, limits per
   category and savings goals.
+- **Data comes in by itself**: accounts from Home Assistant, watched folders,
+  email attachments, Bitcoin and Monero wallets. See
+  [Sources and files](docs/sources.md).
+- **Statements**: CSV, CAMT, MT940, OFX, QIF, and PDF through an AI of your
+  choice, without counting anything twice.
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.
@@ -56,6 +61,7 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | Topic | |
 |---|---|
 | [Install](docs/install.md) | NixOS module, settings, sign-in, how the ledger should look |
+| [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |
 
 ## License
 

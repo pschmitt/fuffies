@@ -1,11 +1,31 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
   cfg = config.services.fuffies;
   inherit (lib) mkOption types;
+  toml = pkgs.formats.toml { };
+  isFile = value: lib.isAttrs value && lib.attrNames value == [ "file" ];
+  # Secrets reach the service as credentials, only their place is in the store.
+  credential =
+    name: value: if isFile value then { file = "$CREDENTIALS_DIRECTORY/${name}"; } else value;
+  secretsOf =
+    prefix: values:
+    lib.mapAttrsToList (key: value: "${prefix}-${key}:${value.file}") (
+      lib.filterAttrs (_: isFile) values
+    );
+  hide = prefix: lib.mapAttrs (key: credential "${prefix}-${key}");
+  sources = lib.imap0 (n: source: {
+    values = hide "source-${toString n}" source;
+    secrets = secretsOf "source-${toString n}" source;
+  }) cfg.sources;
+  settings = {
+    source = map (s: s.values) sources;
+  }
+  // lib.optionalAttrs (cfg.ai != { }) { ai = hide "ai" cfg.ai; };
 in
 {
   options.services.fuffies = {
@@ -59,6 +79,43 @@ in
       description = "Folder for files added in the app. Without it the app takes none.";
     };
 
+    folders = mkOption {
+      type = types.listOf types.path;
+      default = [ ];
+      example = [ "/srv/statements" ];
+      description = "Folders people may let the app watch. It only reads them.";
+    };
+
+    sources = mkOption {
+      type = types.listOf toml.type;
+      default = [ ];
+      example = lib.literalExpression ''
+        [
+          {
+            kind = "homeassistant";
+            name = "Home Assistant";
+            url = "http://homeassistant.local:8123";
+            token.file = "/run/secrets/home-assistant";
+            entities = [ "sensor.checking_balance" ];
+            accounts."DE89370400440532013000" = "Assets:Bank:Checking";
+          }
+        ]
+      '';
+      description = "Where bookings come from besides the ledger. Sources can be added in the app too.";
+    };
+
+    ai = mkOption {
+      inherit (toml) type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          url = "http://localhost:11434/v1";
+          model = "qwen3";
+        }
+      '';
+      description = "OpenAI-compatible server that reads PDF statements. It gets their full text.";
+    };
+
     oidc = {
       issuer = mkOption {
         type = types.str;
@@ -107,10 +164,20 @@ in
         FUFFIES_OIDC_CLIENT = cfg.oidc.clientId;
         FUFFIES_OIDC_SECRET_FILE = "%d/oidc";
       }
-      // lib.optionalAttrs (cfg.inbox != null) { FUFFIES_INBOX = cfg.inbox; };
+      // lib.optionalAttrs (cfg.inbox != null) { FUFFIES_INBOX = cfg.inbox; }
+      // lib.optionalAttrs (cfg.folders != [ ]) {
+        FUFFIES_FOLDERS = lib.concatStringsSep ":" cfg.folders;
+      }
+      // lib.optionalAttrs (cfg.sources != [ ] || cfg.ai != { }) {
+        FUFFIES_SOURCES = toml.generate "fuffies-sources.toml" settings;
+      };
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} --host ${cfg.host} --port ${toString cfg.port}";
-        LoadCredential = [ "oidc:${cfg.oidc.clientSecretFile}" ];
+        LoadCredential = [
+          "oidc:${cfg.oidc.clientSecretFile}"
+        ]
+        ++ lib.concatMap (s: s.secrets) sources
+        ++ secretsOf "ai" cfg.ai;
         User = cfg.user;
         Group = cfg.group;
         StateDirectory = "fuffies";

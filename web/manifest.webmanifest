@@ -15,9 +15,16 @@
     {"src": "/s/__VERSION__/icons/logo-512.png", "sizes": "512x512", "type": "image/png"},
     {"src": "/s/__VERSION__/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {"files": [{"name": "files", "accept": ["application/pdf", ".pdf", "text/csv", ".csv", "application/xml", "text/xml", ".xml", "application/zip", ".zip", ".sta", ".mt940", ".ofx", ".qif"]}]}
+  },
   "shortcuts": [
     {"name": "Bookings", "url": "/bookings"},
     {"name": "Plan", "url": "/plan"},
-    {"name": "Wealth", "url": "/wealth"}
+    {"name": "Wealth", "url": "/wealth"},
+    {"name": "Add a statement", "url": "/sources"}
   ]
 }
