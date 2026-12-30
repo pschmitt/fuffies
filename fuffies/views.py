@@ -11,6 +11,7 @@ from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
+from . import loans
 from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
 from .logos import could_be_person, payees
@@ -31,6 +32,8 @@ class Decisions:
     allowance: float | None = None
     contacts: list = field(default_factory=list)
     accounts: dict = field(default_factory=dict)  # ledger account -> name, logo, picture
+    loans: list = field(default_factory=list)  # {"id", "terms"}; see loans.py
+    count_property: bool = False  # property minus loans counts in what the user owns
 
 
 @dataclass
@@ -293,7 +296,8 @@ class Views:
     def own(self):
         """Everything that is the user's alone, today."""
         now = self.wealth(self.month)[-1]
-        return euro(Decimal(str(now["cash"])) + Decimal(str(now["invested"])))
+        more = loans.own_equity(self) if self.decided.count_property else ZERO
+        return euro(Decimal(str(now["cash"])) + Decimal(str(now["invested"])) + more)
 
     def wallet_value(self, wallet, month=None):
         """`wallet.days` holds (day, units) whenever the balance changed."""
@@ -440,7 +444,7 @@ class Views:
             bookings.append(self.as_json(b) | ({"parts": parts} if len(parts) > 1 else {}))
         return {"month": self.month, "bookings": bookings, "overviews": {m: self.overview(m) for m in listed},
                 "plan": self.plan(), "accounts": self.accounts(), "wealth": self.wealth(self.first_month),
-                "categories": self.categories()}
+                "categories": self.categories(), "loans": loans.listed(self)}
 
     def overview(self, month):
         """Everything the first screen needs, in one answer."""

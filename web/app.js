@@ -6,6 +6,7 @@ import {
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
 import { icon } from './icon.js';
+import { loanView } from './loans.js';
 import { monthView } from './month.js';
 import { arrive, mark } from './motion.js';
 import { note, renew, start } from './offline.js';
@@ -120,17 +121,27 @@ async function showPlan(_params, mine) {
   ]);
 }
 
+async function showLoan(_params, mine) {
+  await load(here(), (loan) => {
+    if (mine !== visit) return;
+    document.title = `${loan.terms.name} | Fuffies`;
+    const { view, draw } = loanView(loan); // once: a turned phone keeps what is typed
+    paint(() => { main.replaceChildren(...view); draw(); });
+  });
+}
+
 async function showWealth(params, mine) {
   document.title = 'Wealth | Fuffies';
   const range = params.get('range') || '2';
-  let accounts; let series;
+  let accounts; let series; let loans;
   const show = () => {
     if (mine !== visit || !accounts || !series) return;
-    paint(() => { const { view, draw } = wealthView(accounts, series, range); main.replaceChildren(...view); draw(); });
+    paint(() => { const { view, draw } = wealthView(accounts, series, range, loans); main.replaceChildren(...view); draw(); });
   };
   await Promise.all([
     load('/accounts', (data) => { accounts = data; show(); }),
     load(`/wealth?month=${firstMonth(range)}`, (data) => { series = data; show(); }),
+    load('/loans', (data) => { loans = data; show(); }).catch(() => {}),
   ]);
 }
 
@@ -282,20 +293,21 @@ async function route() {
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }
-  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/contacts': showContacts, '/connect': connect }[here()] || showMonth;
+  const tab = inside(here().startsWith('/loans/') ? '/plan' : here());
+  const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/contacts': showContacts, '/connect': connect }[here()] || (/^\/loans\/\d+$/.test(here()) ? showLoan : showMonth);
   try {
     if (view === showBookings) { frame(); arrive(main); }
     const task = view(params, mine);
-    tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    tabs.childNodes.forEach((a) => { if (a.pathname === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     await task;
   } catch (error) { problem(error); }
-  tabs.childNodes.forEach((a) => { if (a.pathname === inside(here())) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  tabs.childNodes.forEach((a) => { if (a.pathname === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 Object.assign(app, { go, door, refresh, route, openBooking, portrait });
 look();
 addEventListener('popstate', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources', '/contacts'].includes(here()) && !document.querySelector('dialog[open]')) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources', '/contacts'].includes(here()) && !here().startsWith('/loans/') && !document.querySelector('dialog[open]')) route(); });
 start();
 route().then(attention).then(portrait);
 document.addEventListener('visibilitychange', () => renew());

@@ -1,7 +1,7 @@
 // Two charts, drawn as SVG in the width they get.
 import { compact, count, euros, h, monthName, monthShort, monthYear, s } from './lib.js';
 
-function steps(top) {
+export function steps(top) {
   const raw = top / 3;
   const size = 10 ** Math.floor(Math.log10(raw || 1));
   const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= raw);
@@ -10,7 +10,7 @@ function steps(top) {
   return out;
 }
 
-function tip(box) {
+export function tip(box) {
   const node = h('div', { class: 'tip', hidden: true });
   box.append(node);
   return {
@@ -24,7 +24,7 @@ function tip(box) {
   };
 }
 
-const key = (items) => h('div', { class: 'key' }, items.map(([name, color, kind]) => h('span', null, h('i', { class: kind, '--c': color }), name)));
+export const key = (items) => h('div', { class: 'key' }, items.map(([name, color, kind]) => h('span', null, h('i', { class: kind, '--c': color }), name)));
 
 export const table = (caption, head, rows) => h('details', null,
   h('summary', { class: 'small quiet' }, 'Show as a table'),

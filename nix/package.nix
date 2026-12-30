@@ -4,6 +4,7 @@
   cacert,
   runCommand,
   makeWrapper,
+  nodejs-slim,
 }:
 let
   requirements =
@@ -44,7 +45,10 @@ runCommand "fuffies-0.1.0"
   {
     pname = "fuffies";
     version = "0.1.0";
-    nativeBuildInputs = [ makeWrapper ];
+    nativeBuildInputs = [
+      makeWrapper
+      nodejs-slim # the tests run web/loan.js
+    ];
     passthru = { inherit requirements; };
     meta = {
       description = "Personal finance app on top of a Beancount ledger";

@@ -5,6 +5,7 @@ Kept in a database of its own. Neither an import nor a rebuilt ledger touches it
 
 import contextlib
 import hashlib
+import json
 import secrets
 import sqlite3
 import threading
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS limits (category TEXT PRIMARY KEY, amount REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, target REAL NOT NULL, account TEXT, due TEXT);
+CREATE TABLE IF NOT EXISTS loans (id INTEGER PRIMARY KEY, terms TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recipients (iban TEXT PRIMARY KEY, name TEXT NOT NULL, used REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, writes INTEGER NOT NULL,
@@ -109,7 +111,8 @@ class Store:
         allowance = self.setting("allowance")
         return Decisions(choices=self.choices(), rules=self.rules(), limits=self.limits(), goals=self.goals(),
                          allowance=float(allowance) if allowance else None, contacts=self.contacts(),
-                         accounts=self.looks())
+                         accounts=self.looks(), loans=self.loans(),
+                         count_property=self.setting("countProperty") == "1")
 
     def limits(self):
         return dict(self._read("SELECT category, amount FROM limits"))
@@ -129,6 +132,15 @@ class Store:
 
     def drop_goal(self, number):
         self._write("DELETE FROM goals WHERE id = ?", number)
+
+    def loans(self):
+        return [{"id": i, "terms": json.loads(t)} for i, t in self._read("SELECT id, terms FROM loans ORDER BY id")]
+
+    def save_loan(self, number, terms):
+        return self._write("INSERT OR REPLACE INTO loans VALUES (?, ?)", number, json.dumps(terms))
+
+    def drop_loan(self, number):
+        self._write("DELETE FROM loans WHERE id = ?", number)
 
     def recipients(self):
         return [{"iban": i, "name": n} for i, n in self._read("SELECT iban, name FROM recipients ORDER BY used DESC")]

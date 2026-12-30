@@ -11,8 +11,23 @@ SHOPS = [("Corner Market", "Groceries", 12, 70, 9), ("Bean & Leaf", "Restaurants
 OPENS = ["Assets:Fernbank:Checking", "Assets:Fernbank:Savings", "Assets:Oldbank:Checking", "Assets:Broker:Cash",
          "Assets:Broker:Shares", "Assets:Joint:Fernbank:Household", "Equity:Opening-Balances",
          "Equity:Unmatched:Cash", "Income:Salary", "Income:Interest", "Income:Uncategorized",
-         "Income:Joint:PartnerContribution", "Expenses:Housing", "Expenses:Uncategorized", "Expenses:Fees",
+         "Income:Joint:PartnerContribution", "Income:Rent", "Expenses:Housing", "Expenses:Mortgage",
+         "Expenses:Uncategorized", "Expenses:Fees",
          "Expenses:Joint:Groceries", "Expenses:Joint:Uncategorized"]
+
+INSTALMENT = 516.12  # of the loan below, insurance included
+
+
+def loan(today, months=26):
+    """The mortgage of a small flat that is let. Its instalments are in the ledger below."""
+    first = date(today.year - months // 12 - 3, today.month, 5)
+    return {"name": "Flat at the harbour", "lender": "Lantern Bank", "amount": 96000, "first": first.isoformat(),
+            "rate": 2.35, "months": 240, "insurance": 14.4,
+            "rates": [{"from": first.replace(year=first.year + 10).isoformat(), "rate": 3.9, "keep": "end",
+                       "assumed": True}],
+            "property": [{"day": first.isoformat(), "value": 128000},
+                         {"day": first.replace(year=first.year + 3).isoformat(), "value": 139000}],
+            "match": {"category": "Mortgage", "account": OPENS[0]}}
 
 
 def ledger(today, months=26, seed=50):
@@ -42,6 +57,9 @@ def ledger(today, months=26, seed=50):
     month = first
     while month <= today:
         book(month, "Harbour Homes", "Rent", (checking, eur(-890)), ("Expenses:Housing", eur(890)))
+        book(month + timedelta(3), "Tenant", "Rent for the flat", (checking, eur(560)), ("Income:Rent", eur(-560)))
+        book(month + timedelta(4), "Lantern Bank", "Loan instalment", (checking, eur(-INSTALMENT)),
+             ("Expenses:Mortgage", eur(INSTALMENT)))
         book(month + timedelta(1), "Me", "Household", (checking, eur(-400)), (joint, eur(400)))
         book(month + timedelta(1), "Robin Example", "Household", (joint, eur(400)),
              ("Income:Joint:PartnerContribution", eur(-400)))

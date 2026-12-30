@@ -8,6 +8,7 @@ from fuffies.inbox import Inbox
 from fuffies.patterns import cadence, payee_key, recurring
 from fuffies.pay import clean_iban
 
+from .demo import INSTALMENT
 from .test_app import client, path  # noqa: F401
 
 API = "/api/v1"
@@ -20,7 +21,7 @@ def test_plan_finds_fixed_costs(client):  # noqa: F811
     assert found["Harbour Homes"]["amount"] == 890 and found["Harbour Homes"]["every"] == "month"
     assert found["Example Works"]["kind"] == "income"
     assert "Corner Market" not in found and "City Transit" not in found
-    assert plan["fixed"]["perMonth"] == pytest.approx(890 + 400 + 19.9)
+    assert plan["fixed"]["perMonth"] == pytest.approx(890 + 400 + 19.9 + INSTALMENT)
 
 
 def test_limits_and_goals(client):  # noqa: F811

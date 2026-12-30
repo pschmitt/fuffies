@@ -2,6 +2,7 @@
 import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
+import { loansPart } from './loans.js';
 import { app, attempt, draw, field, fold, head, sheet } from './ui.js';
 
 const EVERY = { month: 'every month', quarter: 'every three months', half: 'every six months', year: 'every year' };
@@ -80,5 +81,5 @@ function goalList(goals, accounts) {
 
 export const planView = (plan, accounts) => [
   h('h1', { class: 'hidden' }, 'Plan'),
-  h('div', { class: 'pair' }, h('div', null, fixedCosts(plan.fixed)), h('div', null, goalList(plan.goals, accounts), limits(plan.budgets))),
+  h('div', { class: 'pair' }, h('div', null, fixedCosts(plan.fixed), loansPart()), h('div', null, goalList(plan.goals, accounts), limits(plan.budgets))),
 ];

@@ -20,6 +20,25 @@ def document(base, shared_category):
     goal = {"name": {"type": "string"}, "target": {"type": "number"},
             "due": {"type": ["string", "null"], "format": "date"},
             "account": {"type": ["string", "null"], "description": "null counts all cash"}}
+    money, day = {"type": "number"}, {"type": "string", "format": "date"}
+    maybe, listing = {"type": ["number", "null"]}, {"type": "array", "items": {"type": "object"}}
+    loan = {
+        "name": {"type": "string"}, "lender": {"type": ["string", "null"]}, "amount": money,
+        "paidOut": {"type": ["string", "null"], "format": "date"}, "first": {**day, "description": "first instalment"},
+        "days": {"enum": ["365", "360"], "description": "how the days until the first instalment count"},
+        "rate": {"type": "number", "description": "percent a year"},
+        "months": {"type": ["integer", "null"], "description": "the term; either this or payment"},
+        "payment": {**maybe, "description": "interest and principal a month; either this or months"},
+        "interestOnly": {"type": "integer"}, "insurance": money,
+        "premiums": {**listing, "description": "from and amount: the insurance changes on that day"},
+        "insuranceApart": {"type": "boolean", "description": "the insurer collects it, not the bank"}, "fees": money,
+        "costs": {"type": "number", "description": "paid once, at the start"},
+        "rates": {**listing, "description": "from, rate, keep (end, payment), payment, assumed"},
+        "extras": {**listing, "description":
+                   "day, amount, every (once, month, year), until, effect (shorter, lower), charge (euros or france)"},
+        "known": {**listing, "description": "day and debt: the bank's own figure for the remaining debt"},
+        "property": {**listing, "description": "day and value"},
+        "match": {"type": ["object", "null"], "description": "category, account, text, low, high"}}
     booking = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
     logo = {"type": "string", "description": "a domain, none, or empty to look for one"}
     contact = {"name": {"type": "string"}, "kind": {"type": "string", "enum": ["company", "person", "own"]},
@@ -82,6 +101,24 @@ def document(base, shared_category):
             "/goals": path("Add a goal", method="post", body=goal),
             "/goals/{id}": {**path("Change a goal", number, method="put", body=goal),
                             **path("Remove a goal", number, method="delete")},
+            "/loans": {
+                **path("Loans with what is left of them, and payments that look like one"),
+                **path("Add a loan", method="post", body=loan)},
+            "/loans/{id}": {
+                **path("Terms, remaining debt, next instalment, and planned against paid", number),
+                **path("Change a loan: send all of its terms", number, method="put", body=loan),
+                **path("Remove a loan", number, method="delete")},
+            "/loans/{id}/schedule": path("Every instalment, and what happened between them", number),
+            "/loans/{id}/what-if": path(
+                "What a change would save. Nothing is stored", number,
+                query("kind", about="extra, rate or refinance"),
+                query("day", about="extra, refinance: from when on"), query("from", about="rate: from when on"),
+                query("amount", "number"), query("every", about="extra: once, month or year"),
+                query("until", about="extra: last day"), query("effect", about="extra: shorter or lower"),
+                query("charge", about="euros, or france for the most French law allows"),
+                query("rate", "number"), query("keep", about="rate: end or payment"),
+                query("months", "integer"), query("payment", "number"), query("costs", "number"),
+                query("insurance", "number", "refinance: per month")),
             "/transfers": path("A GiroCode for a bank transfer. This moves no money", method="post", body={
                 "name": {"type": "string"}, "iban": {"type": "string"}, "amount": {"type": "number"},
                 "text": {"type": "string"}, "remember": {"type": "boolean"}}),
@@ -105,7 +142,8 @@ def document(base, shared_category):
                 "account": {"type": ["string", "null"], "description": "empty leaves it out"}}),
             "/settings": {
                 **path("Monthly amount and rules"),
-                **path("Set the monthly amount", method="patch", body={"allowance": {"type": ["number", "null"]}})},
+                **path("Set the monthly amount, or whether property minus loans counts in what you own", method="patch",
+                       body={"allowance": {"type": ["number", "null"]}, "countProperty": {"type": "boolean"}})},
             "/rules": path("Forget a rule", method="delete", body={
                 "kind": {"type": "string"}, "payee": {"type": "string"}}),
         },

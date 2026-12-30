@@ -1,6 +1,7 @@
 // Works without the server: a copy of the figures on this device, and changes that wait.
 // The server counts as away when it does not answer, also while the device has a network.
 import { BASE, call, count, h, local, SignedOut } from './lib.js';
+import { Schedule } from './loan.js';
 import { app, toast } from './ui.js';
 
 const KEY = '/api/v1/copy';
@@ -66,7 +67,12 @@ local.read = async (path) => {
     const accountList = b?.accounts.map((id) => { const a = c.accounts.find((one) => one.id === id); return { id, title: a?.title || id, icon: a?.icon }; });
     return b && { ...changed(b), accountList, samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [] };
   }
-  return { '/plan': c.plan, '/accounts': c.accounts, '/categories': c.categories }[pathname];
+  const loan = /^\/loans\/(\d+)(\/schedule)?$/.exec(pathname);
+  if (loan) {
+    const one = c.loans?.loans.find((l) => l.id === Number(loan[1])); if (!one || !loan[2]) return one;
+    const made = new Schedule(one.terms); return { rows: made.table(), events: made.happened() };
+  }
+  return { '/loans': c.loans, '/plan': c.plan, '/accounts': c.accounts, '/categories': c.categories }[pathname];
 };
 
 /** Only a booking's category can be changed without the server. Everything else says that it needs one. */

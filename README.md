@@ -25,6 +25,9 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   accounts.
 - **Plan**: fixed costs found by themselves with their next date, limits per
   category and savings goals.
+- **Loans**: the schedule of your mortgage to the cent, planned against paid, and
+  what an extra repayment, another rate or another bank would save. See
+  [Loans](docs/loans.md).
 - **Data comes in by itself**: accounts from Home Assistant, watched folders,
   email attachments, Bitcoin and Monero wallets. See
   [Sources and files](docs/sources.md).
@@ -70,6 +73,7 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | [Container](docs/container.md) | Image for Docker and Podman |
 | [Home Assistant app](home-assistant/DOCS.md) | Installing it in Home Assistant |
 | [Contacts and logos](docs/contacts.md) | names, matches, logo search and what it sends |
+| [Loans](docs/loans.md) | terms, how the schedule is computed, what if |
 | [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |
 
 ## License

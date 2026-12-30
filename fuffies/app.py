@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import __version__
+from . import __version__, loans
 from .auth import FLOW, FLOW_SECONDS, SESSION, Auth, ingress
 from .contacts import KINDS, logo_of, match_key
 from .feed import Feed, Overlay, suggest
@@ -229,11 +229,14 @@ async def settings(request):
         data = await body_of(request)
         if "allowance" in data:
             store.set_setting("allowance", euros(data["allowance"], "allowance", optional=True))
+        if "countProperty" in data:
+            store.set_setting("countProperty", "1" if data["countProperty"] is True else None)
     value = store.setting("allowance")
     names = {f"contact:{c['id']}": c["name"] for c in store.contacts()}
     rules = [{"kind": k, "payee": p, "category": c, "name": names.get(p, p)}
              for (k, p), c in sorted(store.rules().items())]
-    return JSONResponse({"allowance": float(value) if value else None, "rules": rules})
+    return JSONResponse({"allowance": float(value) if value else None, "rules": rules,
+                         "countProperty": store.setting("countProperty") == "1"})
 
 
 async def put_limit(request):
@@ -266,6 +269,43 @@ async def save_goal(request):
 
 async def drop_goal(request):
     request.app.state.data.store.drop_goal(request.path_params["id"])
+    return Response(status_code=204)
+
+
+def loan_of(request, views):
+    loan = next((one for one in views.decided.loans if one["id"] == request.path_params["id"]), None)
+    if loan is None:
+        raise Problem(404, "no such loan")
+    return loan
+
+
+def get_schedule(request, views):
+    schedule = loans.Schedule(loan_of(request, views)["terms"])
+    return {"rows": schedule.table(), "events": schedule.happened()}
+
+
+def get_what_if(request, views):
+    try:
+        return loans.what_if(loan_of(request, views)["terms"], loans.change_in(request.query_params))
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+
+
+async def save_loan(request):
+    state, data = request.app.state.data, await body_of(request)
+    number = request.path_params.get("id")
+    if number is not None:
+        loan_of(request, await state.current())
+    try:
+        terms = await run_in_threadpool(loans.clean, data)
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+    saved = state.store.save_loan(number, terms)
+    return JSONResponse({"id": number or saved}, 200 if number else 201)
+
+
+async def drop_loan(request):
+    request.app.state.data.store.drop_loan(request.path_params["id"])
     return Response(status_code=204)
 
 
@@ -788,6 +828,13 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/goals", save_goal, methods=["POST"]),
         Route(f"{api}/goals/{{id:int}}", save_goal, methods=["PUT"]),
         Route(f"{api}/goals/{{id:int}}", drop_goal, methods=["DELETE"]),
+        Route(f"{api}/loans", save_loan, methods=["POST"]),
+        Route(f"{api}/loans", cached(lambda r, v: loans.listed(v))),
+        Route(f"{api}/loans/{{id:int}}", save_loan, methods=["PUT"]),
+        Route(f"{api}/loans/{{id:int}}", drop_loan, methods=["DELETE"]),
+        Route(f"{api}/loans/{{id:int}}", cached(lambda r, v: loans.details(v, loan_of(r, v)))),
+        Route(f"{api}/loans/{{id:int}}/schedule", cached(get_schedule)),
+        Route(f"{api}/loans/{{id:int}}/what-if", cached(get_what_if)),
         Route(f"{api}/recipients", recipients),
         Route(f"{api}/recipients/{{iban}}", forget_recipient, methods=["DELETE"]),
         Route(f"{api}/transfers", pay, methods=["POST"]),
