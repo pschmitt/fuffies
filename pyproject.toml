@@ -1,0 +1,22 @@
+[project]
+name = "fuffies"
+version = "0.1.0"
+description = "Your money, counted in fifties: a personal finance app on top of a Beancount ledger"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["beancount>=3", "cryptography", "httpx", "pyjwt", "segno", "starlette", "uvicorn"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["fuffies"]
+
+[tool.ruff]
+line-length = 120
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

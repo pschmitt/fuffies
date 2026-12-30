@@ -1,0 +1,502 @@
+"""HTTP: the API under /api/v1, the sign-in and the web app."""
+
+import asyncio
+import contextlib
+import gzip
+import hashlib
+import json
+import logging
+import mimetypes
+import os
+import re
+from datetime import date
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from . import __version__
+from .auth import FLOW, FLOW_SECONDS, SESSION, Auth
+from .inbox import LARGEST, Inbox
+from .ledger import Ledger
+from .openapi import document
+from .patterns import payee_key
+from .pay import clean_iban, transfer
+from .store import SESSION_DAYS, Store
+from .views import SHARED_CATEGORY, Live, Views
+
+log = logging.getLogger("fuffies")
+MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])$")
+WEB = Path(os.environ.get("FUFFIES_WEB", Path(__file__).resolve().parent.parent / "web"))
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
+       "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; "
+       "frame-ancestors 'none'")
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+class Problem(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+class State:
+    """Keeps the ledger in memory and every computed answer until something changes."""
+
+    def __init__(self, path, store):
+        self.path, self.store = Path(path), store
+        self.ledger = self.views = self.stamp = None
+        self.key, self.answers = None, {}
+        self.live, self.live_version = Live(), 0
+        self.lock = asyncio.Lock()
+
+    def files(self):
+        known = map(Path, self.ledger.files) if self.ledger else [self.path]
+        return tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(known) if f.exists())
+
+    async def refresh(self):
+        """Load the ledger again when its files changed. The old one answers meanwhile."""
+        stamp = await run_in_threadpool(self.files)
+        if stamp != self.stamp:
+            ledger = await run_in_threadpool(Ledger, self.path)
+            if ledger.errors and self.ledger is not None:
+                log.warning("ledger has %d errors, keeping the previous one", len(ledger.errors))
+            else:
+                self.ledger = ledger
+                log.info("ledger loaded: %d bookings", len(ledger.bookings))
+            # The new ledger may include other files than the old one.
+            self.stamp = await run_in_threadpool(self.files) if self.ledger is ledger else stamp
+
+    async def current(self):
+        key = (self.stamp, self.store.version, self.live_version, date.today())
+        if key != self.key:
+            async with self.lock:
+                if key != self.key:
+                    self.views = await run_in_threadpool(Views, self.ledger, self.store.decided(), self.live)
+                    self.key, self.answers = key, {}
+        return self.views
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(3)
+            try:
+                await self.refresh()
+                await self.current()
+            except Exception:
+                log.exception("could not read the ledger")
+
+
+def month_of(request, default=None):
+    month = request.query_params.get("month", default)
+    if month is not None and not MONTH.fullmatch(month):
+        raise Problem(400, "month must look like 2026-12")
+    return month
+
+
+def number(request, name, default, low, high):
+    try:
+        return min(max(int(request.query_params.get(name, default)), low), high)
+    except ValueError:
+        raise Problem(400, f"{name} must be a number") from None
+
+
+def cached(compute):
+    """Answer from memory while nothing changed; 304 when the client has it already."""
+    async def endpoint(request: Request):
+        state = request.app.state.data
+        views = await state.current()
+        address = f"{request.url.path}?{request.url.query}"
+        if address not in state.answers:
+            body = json.dumps(compute(request, views), separators=(",", ":"), ensure_ascii=False).encode()
+            if len(state.answers) > 500:
+                state.answers.clear()
+            state.answers[address] = (body, gzip.compress(body, 5), f'"{hashlib.sha256(body).hexdigest()[:20]}"')
+        body, packed, tag = state.answers[address]
+        headers = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding, Cookie"}
+        if request.headers.get("if-none-match", "").removeprefix("W/") == tag:
+            return Response(status_code=304, headers=headers)
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            body, headers["Content-Encoding"] = packed, "gzip"
+        return Response(body, media_type="application/json", headers=headers)
+    return endpoint
+
+
+def get_overview(request, views):
+    """Everything the first screen needs, in one answer."""
+    month = month_of(request) or views.month
+    return {"summary": views.summary(month), "months": views.months(12, month),
+            "recent": views.search(month=month, limit=8)["bookings"]}
+
+
+def filters(request):
+    q = request.query_params
+    if q.get("scope") not in (None, "own", "shared"):
+        raise Problem(400, "scope must be own or shared")
+    return {"text": q.get("q", "")[:100], "month": month_of(request), "category": q.get("category"),
+            "account": q.get("account"), "scope": q.get("scope"), "kind": q.get("kind"),
+            "only_open": q.get("open") == "1"}
+
+
+def get_bookings(request, views):
+    return views.search(**filters(request), offset=number(request, "offset", 0, 0, 10**6),
+                        limit=number(request, "limit", 60, 1, 500))
+
+
+def get_booking(request, views):
+    booking = views.by_id.get(request.path_params["id"])
+    if booking is None:
+        raise Problem(404, "no such booking")
+    return views.details(booking)
+
+
+async def get_table(request):
+    views = await request.app.state.data.current()
+    text = await run_in_threadpool(lambda: views.table(**filters(request)))
+    return Response(text, media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="bookings-{views.today}.csv"', "Cache-Control": "no-store"})
+
+
+async def body_of(request):
+    try:
+        data = json.loads(await request.body() or b"{}")
+    except ValueError:
+        raise Problem(400, "the body must be JSON") from None
+    if not isinstance(data, dict):
+        raise Problem(400, "the body must be a JSON object")
+    return data
+
+
+async def patch_booking(request):
+    state = request.app.state.data
+    views = await state.current()
+    booking = views.by_id.get(request.path_params["id"])
+    if booking is None:
+        raise Problem(404, "no such booking")
+    if booking.kind not in ("expense", "income") or not booking.splits:
+        raise Problem(409, "this booking has no category")
+    data = await body_of(request)
+    category = data.get("category")
+    if category is not None and category not in views.ledger.categories[booking.kind]:
+        raise Problem(400, "unknown category")
+    if data.get("always"):
+        key = payee_key(booking.payee)
+        if not key:
+            raise Problem(409, "this booking names nobody")
+        state.store.set_rule(booking.kind, key, category)
+    for name in views.names_of(booking):
+        state.store.choose(name, None)
+    if category is not None and not data.get("always"):
+        state.store.choose(booking.id, category)
+    views = await state.current()
+    return JSONResponse(views.as_json(views.by_id[booking.id]))
+
+
+def euros(value, what, optional=False):
+    if value is None and optional:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value < 10_000_000:
+        raise Problem(400, f"{what} must be an amount in euros{' or null' if optional else ''}")
+    return float(value)
+
+
+async def settings(request):
+    store = request.app.state.data.store
+    if request.method == "PATCH":
+        data = await body_of(request)
+        if "allowance" in data:
+            store.set_setting("allowance", euros(data["allowance"], "allowance", optional=True))
+    value = store.setting("allowance")
+    rules = [{"kind": k, "payee": p, "category": c} for (k, p), c in sorted(store.rules().items())]
+    return JSONResponse({"allowance": float(value) if value else None, "rules": rules})
+
+
+async def put_limit(request):
+    state, category = request.app.state.data, request.path_params["category"]
+    views = await state.current()
+    if category != SHARED_CATEGORY and category not in views.ledger.categories["expense"]:
+        raise Problem(404, "unknown category")
+    state.store.set_limit(category, euros((await body_of(request)).get("limit"), "limit", optional=True))
+    return Response(status_code=204)
+
+
+async def save_goal(request):
+    state, data = request.app.state.data, await body_of(request)
+    views = await state.current()
+    name, account, due = str(data.get("name") or "").strip()[:80], data.get("account") or None, data.get("due") or None
+    if not name:
+        raise Problem(400, "the goal needs a name")
+    if account is not None and account not in views.ledger.positions:
+        raise Problem(400, "unknown account")
+    try:
+        due = date.fromisoformat(due).isoformat() if due else None
+    except (ValueError, TypeError):
+        raise Problem(400, "due must be a day like 2027-06-30") from None
+    number = request.path_params.get("id")
+    if number is not None and number not in [g["id"] for g in state.store.goals()]:
+        raise Problem(404, "no such goal")
+    saved = state.store.save_goal(number, name, euros(data.get("target"), "target"), account, due)
+    return JSONResponse({"id": number or saved}, 200 if number else 201)
+
+
+async def drop_goal(request):
+    request.app.state.data.store.drop_goal(request.path_params["id"])
+    return Response(status_code=204)
+
+
+# --- paying ----------------------------------------------------------------
+
+async def recipients(request):
+    return JSONResponse(request.app.state.data.store.recipients())
+
+
+async def forget_recipient(request):
+    request.app.state.data.store.forget_recipient(request.path_params["iban"])
+    return Response(status_code=204)
+
+
+async def pay(request):
+    data = await body_of(request)
+    try:
+        answer = transfer(data)
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+    if data.get("remember"):
+        request.app.state.data.store.remember_recipient(clean_iban(data["iban"]), answer["name"])
+    return JSONResponse(answer)
+
+
+# --- files -----------------------------------------------------------------
+
+async def uploads(request):
+    inbox = request.app.state.inbox
+    if request.method == "GET":
+        return JSONResponse({"enabled": inbox.folder is not None, "files": await run_in_threadpool(inbox.list)})
+    if inbox.folder is None:
+        raise Problem(409, "this server takes no files")
+    content = bytearray()
+    async for part in request.stream():
+        content += part
+        if len(content) > LARGEST:
+            raise Problem(413, "the file is larger than 25 MB")
+    try:
+        name = await run_in_threadpool(inbox.add, request.query_params.get("name", ""), bytes(content))
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+    return JSONResponse({"id": name}, 201)
+
+
+# --- access tokens ---------------------------------------------------------
+
+async def tokens(request):
+    """People only: a token cannot make another one."""
+    if request.scope["fuffies.right"] != "person":
+        raise Problem(403, "sign in to manage tokens")
+    store = request.app.state.data.store
+    if request.method == "GET":
+        return JSONResponse(store.tokens())
+    if request.method == "DELETE":
+        store.drop_token(request.path_params["id"])
+        return Response(status_code=204)
+    data = await body_of(request)
+    name = str(data.get("name") or "").strip()[:60]
+    if not name:
+        raise Problem(400, "the token needs a name")
+    return JSONResponse({"name": name, "token": store.add_token(name, bool(data.get("writes")))}, 201)
+
+
+async def delete_rule(request):
+    data = await body_of(request)
+    request.app.state.data.store.set_rule(str(data.get("kind")), str(data.get("payee")), None)
+    return Response(status_code=204)
+
+
+async def me(request):
+    return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__})
+
+
+async def health(request):
+    ledger = request.app.state.data.ledger
+    return JSONResponse({"ok": bool(ledger and not ledger.errors)}, status_code=200 if ledger else 503)
+
+
+# --- sign-in ---------------------------------------------------------------
+
+COOKIE = {"httponly": True, "secure": True, "path": "/"}
+
+
+async def login(request):
+    try:
+        address, browser = await request.app.state.auth.start(request)
+    except ValueError as error:
+        raise Problem(400, str(error)) from None
+    answer = RedirectResponse(address, 303)
+    answer.set_cookie(FLOW, browser, max_age=FLOW_SECONDS, samesite="lax", **COOKIE)
+    return answer
+
+
+async def callback(request):
+    try:
+        token = await request.app.state.auth.finish(request)
+    except ValueError as error:
+        log.warning("sign-in failed: %s", error)
+        return RedirectResponse("/?signin=failed", 303)
+    answer = RedirectResponse("/", 303)
+    answer.set_cookie(SESSION, token, max_age=SESSION_DAYS * 86400, samesite="lax", **COOKIE)
+    answer.delete_cookie(FLOW, **COOKIE)
+    return answer
+
+
+async def logout(request):
+    if request.cookies.get(SESSION):
+        request.app.state.data.store.close_session(request.cookies[SESSION])
+    answer = Response(status_code=204, headers={"Clear-Site-Data": '"cache", "storage"'})
+    answer.delete_cookie(SESSION, **COOKIE)
+    return answer
+
+
+# --- web app ---------------------------------------------------------------
+
+class Files:
+    """The web app from memory, packed once. Its address changes with its content."""
+
+    def __init__(self, folder):
+        raw = {f.relative_to(folder).as_posix(): f.read_bytes() for f in sorted(folder.rglob("*")) if f.is_file()}
+        self.version = hashlib.sha256(b"".join(k.encode() + v for k, v in raw.items())).hexdigest()[:12]
+        self.files = {}
+        for name, content in raw.items():
+            if name in ("index.html", "sw.js", "manifest.webmanifest"):
+                content = content.replace(b"__VERSION__", self.version.encode())
+            if name == "sw.js":
+                shell = [n for n in raw if n.endswith((".js", ".css", ".woff2", "logo.svg")) and n != "sw.js"]
+                content = content.replace(b"__FILES__", json.dumps(shell).encode())
+            kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            packed = None if kind.startswith(("font/", "image/png")) else gzip.compress(content, 9)
+            self.files[name] = (content, packed, kind)
+
+    def answer(self, request, name, forever=False):
+        if name not in self.files:
+            raise Problem(404, "not found")
+        content, packed, kind = self.files[name]
+        headers = {"Vary": "Accept-Encoding",
+                   "Cache-Control": "public, max-age=31536000, immutable" if forever else "no-cache"}
+        if packed and "gzip" in request.headers.get("accept-encoding", ""):
+            content, headers["Content-Encoding"] = packed, "gzip"
+        return Response(content, media_type=kind, headers=headers)
+
+
+async def static(request):
+    files = request.app.state.files
+    return files.answer(request, request.path_params["name"], request.path_params["version"] == files.version)
+
+
+async def top_level(request):
+    name = request.url.path.lstrip("/")
+    return request.app.state.files.answer(request, name if name in ("sw.js", "manifest.webmanifest") else "index.html")
+
+
+class Guard:
+    """Sign-in for the API, and headers that keep other sites out."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                message["headers"] += [
+                    (b"content-security-policy", CSP.encode()), (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"), (b"cross-origin-opener-policy", b"same-origin")]
+            await send(message)
+
+        answer = None
+        if scope["path"].startswith("/api/"):
+            user = await run_in_threadpool(scope["app"].state.auth.user, request)
+            writes = scope["method"] not in ("GET", "HEAD")
+            if user is None:
+                answer = JSONResponse({"error": "sign in first"}, 401)
+            elif writes and user[1] == "read":
+                answer = JSONResponse({"error": "this token may only read"}, 403)
+            elif (writes and user[1] == "person"
+                  and request.headers.get("sec-fetch-site", "same-origin") != "same-origin"):
+                answer = JSONResponse({"error": "wrong origin"}, 403)
+            else:
+                scope["fuffies.user"], scope["fuffies.right"] = user
+        await (answer or self.app)(scope, receive, send_with_headers)
+
+
+async def problem(_request, error):
+    return JSONResponse({"error": error.message}, error.status)
+
+
+def secret(name):
+    path = os.environ.get(name)
+    return Path(path).read_text(encoding="utf-8").strip() if path else None
+
+
+def create_app(ledger=None, database=None, auth=None):
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    env = os.environ
+    store = Store(database or env.get("FUFFIES_DATABASE", "fuffies.sqlite"))
+    state = State(ledger or env.get("FUFFIES_LEDGER", "main.beancount"), store)
+    auth = auth or Auth(
+        store, issuer=env.get("FUFFIES_OIDC_ISSUER"), client_id=env.get("FUFFIES_OIDC_CLIENT", "fuffies"),
+        client_secret=secret("FUFFIES_OIDC_SECRET_FILE"), hosts=env.get("FUFFIES_HOSTS", "").split(),
+        tokens=(secret("FUFFIES_API_TOKENS_FILE") or "").split(), dev_user=env.get("FUFFIES_DEV_USER"))
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        await state.refresh()
+        await state.current()
+        task = asyncio.create_task(state.watch())
+        yield
+        task.cancel()
+
+    api = "/api/v1"
+    app = Starlette(lifespan=lifespan, exception_handlers={Problem: problem}, middleware=[Middleware(Guard)], routes=[
+        Route(f"{api}/overview", cached(get_overview)),
+        Route(f"{api}/summary", cached(lambda r, v: v.summary(month_of(r) or v.month))),
+        Route(f"{api}/months", cached(
+            lambda r, v: v.months(number(r, "count", 12, 1, 240), month_of(r), r.query_params.get("category")))),
+        Route(f"{api}/wealth", cached(lambda r, v: v.wealth(month_of(r)))),
+        Route(f"{api}/accounts", cached(lambda r, v: v.accounts())),
+        Route(f"{api}/categories", cached(lambda r, v: v.categories())),
+        Route(f"{api}/bookings", cached(get_bookings)),
+        Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
+        Route(f"{api}/bookings/{{id}}", cached(get_booking)),
+        Route(f"{api}/bookings.csv", get_table),
+        Route(f"{api}/plan", cached(lambda r, v: v.plan())),
+        Route(f"{api}/limits/{{category}}", put_limit, methods=["PUT"]),
+        Route(f"{api}/goals", save_goal, methods=["POST"]),
+        Route(f"{api}/goals/{{id:int}}", save_goal, methods=["PUT"]),
+        Route(f"{api}/goals/{{id:int}}", drop_goal, methods=["DELETE"]),
+        Route(f"{api}/recipients", recipients),
+        Route(f"{api}/recipients/{{iban}}", forget_recipient, methods=["DELETE"]),
+        Route(f"{api}/transfers", pay, methods=["POST"]),
+        Route(f"{api}/uploads", uploads, methods=["GET", "POST"]),
+        Route(f"{api}/tokens", tokens, methods=["GET", "POST"]),
+        Route(f"{api}/tokens/{{id:int}}", tokens, methods=["DELETE"]),
+        Route(f"{api}/settings", settings, methods=["GET", "PATCH"]),
+        Route(f"{api}/rules", delete_rule, methods=["DELETE"]),
+        Route(f"{api}/me", me),
+        Route(f"{api}/openapi.json", lambda r: JSONResponse(document(api, SHARED_CATEGORY))),
+        Route(f"{api}/logout", logout, methods=["POST"]),
+        Route("/healthz", health),
+        Route("/auth/login", login),
+        Route("/auth/callback", callback),
+        Route("/s/{version}/{name:path}", static),
+        # Shared files normally end in the service worker; without one there is nothing to read them.
+        Route("/share", lambda r: RedirectResponse("/", 303), methods=["POST"]),
+        Route("/{path:path}", top_level),
+    ])
+    app.state.data, app.state.auth, app.state.files = state, auth, Files(WEB)
+    app.state.inbox = Inbox(env.get("FUFFIES_INBOX"))
+    return app

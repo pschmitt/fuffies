@@ -1,0 +1,176 @@
+import json
+import time
+from datetime import date
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from starlette.testclient import TestClient
+
+from fuffies import auth as auth_module
+from fuffies.app import create_app
+from fuffies.auth import Auth
+from fuffies.ledger import Ledger, humanise
+from fuffies.patterns import payee_key
+from fuffies.store import Store
+from fuffies.views import Views, shift
+
+from .demo import ledger as demo
+
+TODAY = date.today()
+HOST = "fuffies.example"
+ISSUER = "https://id.example/oauth2/openid/fuffies"
+
+
+@pytest.fixture
+def path(tmp_path):
+    file = tmp_path / "main.beancount"
+    file.write_text(demo(TODAY), encoding="utf-8")
+    return file
+
+
+@pytest.fixture
+def client(path, tmp_path):
+    store = Store(tmp_path / "db.sqlite")
+    auth = Auth(store, issuer=ISSUER, client_id="fuffies", client_secret="s", hosts=[HOST], tokens=["t" * 40])
+    app = create_app(path, auth=auth, database=tmp_path / "db.sqlite")
+    app.state.auth.store = app.state.data.store
+    with TestClient(app, base_url=f"https://{HOST}", follow_redirects=False) as client:
+        client.headers["Authorization"] = "Bearer " + "t" * 40
+        yield client
+
+
+def test_names():
+    assert humanise("FlowersAndGifts") == "Flowers and gifts"
+    assert humanise("DKB:Visa") == "DKB visa"
+    assert payee_key("VISA Corner Market 0421 Berlin") == payee_key("corner market 77 berlin")
+    assert shift("2026-01", -1) == "2025-12" and shift("2026-12", 1) == "2027-01"
+
+
+def test_every_euro_is_accounted_for(path):
+    ledger = Ledger(path)
+    views = Views(ledger)
+    assert not ledger.errors and len(ledger.by_id) == len(ledger.bookings)
+    # own cash at the end = opening + in - out - invested + what came from unknown places
+    months = views.months(40)
+    start = sum(float(b.amount) for b in ledger.bookings if b.kind in ("opening", "unmatched") and not b.shared)
+    flow = sum(m["income"] - m["spent"] - m["invested"] for m in months)
+    # fees of a purchase are spending and part of the money that left
+    fees = sum(float(s.amount) for b in ledger.bookings if b.kind == "invest" for s in b.splits)
+    cash = sum(a["balance"] for a in views.accounts() if not a["shared"] and not a["atCost"])
+    assert cash == pytest.approx(start + flow + fees, abs=0.05)
+
+
+def test_overview_and_cache(client):
+    first = client.get("/api/v1/overview")
+    assert first.status_code == 200 and first.json()["summary"]["month"] == TODAY.strftime("%Y-%m")
+    again = client.get("/api/v1/overview", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and not again.content
+
+
+def test_category_for_one_and_for_all(client):
+    found = client.get("/api/v1/bookings?q=QX-4471").json()
+    assert found["total"] > 10 and found["bookings"][0]["category"] == "Uncategorized"
+    one = found["bookings"][0]["id"]
+    assert client.patch(f"/api/v1/bookings/{one}", json={"category": "Transport"}).json()["changed"] == "you"
+    assert client.get("/api/v1/bookings?q=QX-4471&open=1").json()["total"] == found["total"] - 1
+    always = {"category": "Fees", "always": True}
+    assert client.patch(f"/api/v1/bookings/{one}", json=always).json()["changed"] == "rule"
+    assert client.get("/api/v1/bookings?q=QX-4471&open=1").json()["total"] == 0
+    client.patch(f"/api/v1/bookings/{one}", json={"category": None, "always": True})
+    assert client.get("/api/v1/bookings?q=QX-4471&open=1").json()["total"] == found["total"]
+
+
+def test_choice_survives_a_rebuilt_ledger(client, path):
+    booking = client.get("/api/v1/bookings?q=QX-4471").json()["bookings"][0]["id"]
+    client.patch(f"/api/v1/bookings/{booking}", json={"category": "Transport"})
+    path.write_text(path.read_text() + f'\n{TODAY} * "New" "One"\n  id: "new-1"\n'
+                    "  Assets:Fernbank:Checking  -5.00 EUR\n  Expenses:Fees  5.00 EUR\n")
+    client.portal.call(client.app.state.data.refresh)
+    assert client.get("/api/v1/bookings/new-1").status_code == 200
+    assert client.get(f"/api/v1/bookings/{booking}").json()["category"] == "Transport"
+
+
+def test_refuses_nonsense(client):
+    booking = client.get("/api/v1/bookings?q=QX-4471").json()["bookings"][0]["id"]
+    transfer = client.get("/api/v1/bookings?kind=transfer").json()["bookings"][0]["id"]
+    assert client.patch(f"/api/v1/bookings/{booking}", json={"category": "Salary"}).status_code == 400
+    assert client.patch(f"/api/v1/bookings/{transfer}", json={"category": "Fees"}).status_code == 409
+    assert client.get("/api/v1/overview?month=2026-13").status_code == 400
+    assert client.patch("/api/v1/settings", json={"allowance": -1}).status_code == 400
+    assert client.get("/s/x/../../etc/passwd").status_code in (200, 404)
+
+
+def test_nothing_without_sign_in(client):
+    del client.headers["Authorization"]
+    for path in ("overview", "bookings", "accounts", "settings", "openapi.json", "me"):
+        assert client.get(f"/api/v1/{path}").status_code == 401
+    assert client.get("/api/v1/overview", headers={"Authorization": "Bearer nope"}).status_code == 401
+    page = client.get("/")
+    assert page.status_code == 200 and "default-src 'none'" in page.headers["content-security-policy"]
+
+
+class Provider:
+    """A small OpenID provider; `claims` overrides what its ID token says."""
+
+    def __init__(self):
+        self.key, self.claims, self.nonce, self.sign_with = ec.generate_private_key(ec.SECP256R1()), {}, None, None
+
+    def __call__(self, request):
+        if request.url.path.endswith("openid-configuration"):
+            return httpx.Response(200, json={
+                "issuer": ISSUER, "authorization_endpoint": "https://id.example/authorise",
+                "token_endpoint": "https://id.example/token", "jwks_uri": "https://id.example/jwks"})
+        if request.url.path == "/jwks":
+            key = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(self.key.public_key()))
+            return httpx.Response(200, json={"keys": [{**key, "kid": "k", "alg": "ES256", "use": "sig"}]})
+        now = int(time.time())
+        claims = {"iss": ISSUER, "aud": "fuffies", "sub": "1", "name": "Robin", "iat": now, "exp": now + 60,
+                  "nonce": self.nonce, **self.claims}
+        token = jwt.encode(claims, self.sign_with or self.key, algorithm="ES256", headers={"kid": "k"})
+        return httpx.Response(200, json={"id_token": token, "access_token": "a"})
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    provider, real = Provider(), httpx.AsyncClient
+    monkeypatch.setattr(auth_module.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(provider), **kw))
+    return provider
+
+
+def sign_in(client, provider, **query):
+    del client.headers["Authorization"]
+    start = client.get("/auth/login")
+    asked = {k: v[0] for k, v in parse_qs(urlsplit(start.headers["location"]).query).items()}
+    assert asked["code_challenge_method"] == "S256" and asked["redirect_uri"] == f"https://{HOST}/auth/callback"
+    provider.nonce = asked["nonce"]
+    return client.get("/auth/callback", params={"state": asked["state"], "code": "c", **query})
+
+
+def test_sign_in_and_out(client, provider):
+    assert sign_in(client, provider).headers["location"] == "/"
+    assert client.get("/api/v1/me").json()["name"] == "Robin"
+    crossed = client.patch("/api/v1/settings", json={"allowance": 5}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert crossed.status_code == 403
+    assert client.post("/api/v1/logout").status_code == 204
+    assert client.get("/api/v1/me").status_code == 401
+
+
+@pytest.mark.parametrize("claims", [
+    {"aud": "other"}, {"iss": "https://evil.example"}, {"exp": 1}, {"nonce": "other"}])
+def test_refuses_a_wrong_id_token(client, provider, claims):
+    provider.claims = claims
+    assert sign_in(client, provider).headers["location"] == "/?signin=failed"
+    assert client.get("/api/v1/me").status_code == 401
+
+
+def test_refuses_a_foreign_signature_state_and_host(client, provider):
+    provider.sign_with = ec.generate_private_key(ec.SECP256R1())
+    assert sign_in(client, provider).headers["location"] == "/?signin=failed"
+    client.headers["Authorization"] = "x"
+    provider.sign_with = None
+    assert sign_in(client, provider, state="forged").headers["location"] == "/?signin=failed"
+    assert client.get("/auth/login", headers={"Host": "evil.example"}).status_code == 400

@@ -1,0 +1,376 @@
+"""The numbers the app shows, computed from the ledger and the user's choices."""
+
+import calendar
+import csv
+import io
+import statistics
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+from datetime import date
+from decimal import Decimal
+from functools import cached_property
+
+from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
+from .patterns import Guess, payee_key, recurring
+
+NOTE = 50
+SHARED_CATEGORY = "SharedAccount"
+
+
+@dataclass
+class Decisions:
+    """What the user decided; see store.py."""
+
+    choices: dict = field(default_factory=dict)
+    rules: dict = field(default_factory=dict)
+    limits: dict = field(default_factory=dict)
+    goals: list = field(default_factory=list)
+    allowance: float | None = None
+
+
+@dataclass
+class Live:
+    """What sources report beyond the ledger; see feed.py."""
+
+    bookings: list = field(default_factory=list)
+    was: dict = field(default_factory=dict)  # ledger booking -> id it had while it was provisional
+    wallets: list = field(default_factory=list)
+    prices: dict = field(default_factory=dict)  # currency -> (price, day)
+
+
+def shift(month, by):
+    year, number = map(int, month.split("-"))
+    index = year * 12 + number - 1 + by
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def euro(value):
+    return float(round(value, 2))
+
+
+def total(values):
+    return sum(values, ZERO)
+
+
+def ranked(amounts, name):
+    return [{"id": c, "name": name(c), "amount": euro(v)} for c, v in sorted(amounts.items(), key=lambda i: -i[1]) if v]
+
+
+class Views:
+    def __init__(self, ledger: Ledger, decided: Decisions | None = None, live: Live | None = None, today=None):
+        self.ledger, self.decided, self.live = ledger, decided or Decisions(), live or Live()
+        self.today = today or date.today()
+        self.month = self.today.strftime("%Y-%m")
+        self.origin = {}
+        self.bookings = [self._apply(b) for b in [*ledger.bookings, *self.live.bookings]]
+        self.bookings.sort(key=lambda b: (b.day, b.order), reverse=True)
+        self.by_id = {b.id: b for b in self.bookings}
+        self.by_month = defaultdict(list)
+        for booking in self.bookings:
+            self.by_month[booking.day.strftime("%Y-%m")].append(booking)
+        self.first_month = min(self.by_month, default=self.month)
+        self.provisional = defaultdict(Decimal)
+        for b in self.live.bookings:
+            self.provisional[b.accounts[0]] += b.amount
+
+    def names_of(self, booking):
+        """Every id a booking has had: a choice made while it was provisional stays."""
+        return [i for i in (booking.id, booking.was, self.live.was.get(booking.id)) if i]
+
+    def _apply(self, booking):
+        if booking.kind not in ("expense", "income") or not booking.splits:
+            return booking
+        chosen = next((self.decided.choices[i] for i in self.names_of(booking) if i in self.decided.choices), None)
+        category = chosen or self.decided.rules.get((booking.kind, payee_key(booking.payee)))
+        if category is None:
+            return booking
+        self.origin[booking.id] = "you" if chosen else "rule"
+        main = max((s for s in booking.splits if s.kind == booking.kind), key=lambda s: abs(s.amount))
+        return replace(booking, splits=[replace(s, category=category) if s is main else s for s in booking.splits])
+
+    # --- one month ---------------------------------------------------------
+
+    def flows(self, month, until_day=31):
+        """Own money in one month: income, spending by category, put aside."""
+        income, spent = defaultdict(Decimal), defaultdict(Decimal)
+        invested = ZERO
+        for b in self.by_month.get(month, ()):
+            if b.day.day > until_day or b.shared:
+                continue
+            for s in b.splits:
+                (income if s.kind == "income" else spent)[s.category] += s.amount
+            if b.kind == "shared":
+                spent[SHARED_CATEGORY] -= b.amount
+            elif b.kind == "invest":
+                invested -= b.amount
+        return income, spent, invested
+
+    def shared_flows(self, month):
+        income, spent, paid_in = defaultdict(Decimal), defaultdict(Decimal), ZERO
+        for b in self.by_month.get(month, ()):
+            if b.shared:
+                for s in b.splits:
+                    (income if s.kind == "income" else spent)[s.category] += s.amount
+            elif b.kind == "shared":
+                paid_in -= b.amount
+        return income, spent, paid_in
+
+    def allowance(self, month):
+        """What a month may cost: set by the user, else the usual monthly income."""
+        if self.decided.allowance is not None:
+            return Decimal(self.decided.allowance), "set"
+        past = [total(self.flows(shift(month, -n))[0].values()) for n in range(1, 7)]
+        past = [value for value in past if value > 0]
+        return (Decimal(statistics.median(past)) if past else ZERO), "usual"
+
+    def summary(self, month):
+        income, spent, invested = self.flows(month)
+        current = month == self.month
+        days = calendar.monthrange(*map(int, month.split("-")))[1]
+        day = self.today.day if current else days
+        until_now = total(total(self.flows(shift(month, -n), day)[1].values()) for n in range(1, 4)) / 3
+        before = [self.flows(shift(month, -n))[1] for n in range(1, 4)]
+        whole = total(total(m.values()) for m in before) / 3
+        allowance, source = self.allowance(month)
+        out = total(spent.values())
+        due = [r for r in self.repeating if r["kind"] != "income" and self.today < r["next"]
+               and r["next"].strftime("%Y-%m") == month] if current else []
+        to_come = total(r["amount"] for r in due)
+        joint_in, joint_out, paid_in = self.shared_flows(month)
+        categories = ranked(spent, self.category_name)
+        for c in categories:
+            c["usual"] = euro(total(m[c["id"]] for m in before) / 3)
+            c["limit"] = self.decided.limits.get(c["id"])
+        return {
+            "month": month, "today": self.today.isoformat(), "current": current, "day": day, "days": days,
+            "allowance": euro(allowance), "allowanceSource": source, "note": NOTE,
+            "spent": euro(out), "left": euro(allowance - out),
+            "income": euro(total(income.values())), "invested": euro(invested),
+            "usualByNow": euro(until_now), "toCome": euro(to_come), "toComeCount": len(due),
+            "expected": euro(out + max(whole - until_now, to_come)) if current else None,
+            "categories": categories, "incomes": ranked(income, self.category_name),
+            "shared": {
+                "balance": euro(total(self.balance(a, month) for a in self.ledger.accounts if is_shared(a))),
+                "spent": euro(total(joint_out.values())), "youPaidIn": euro(paid_in),
+                "othersPaidIn": euro(total(joint_in.values())),
+                "categories": ranked(joint_out, self.category_name)} if self.has_shared else None,
+            "uncategorised": sum(1 for b in self.by_month.get(month, ()) if self.is_open(b)),
+        }
+
+    @cached_property
+    def has_shared(self):
+        return any(is_shared(a) for a in self.ledger.accounts)
+
+    def months(self, count, until=None, category=None):
+        until = until or self.month
+        out = []
+        for back in range(count - 1, -1, -1):
+            month = shift(until, -back)
+            income, spent, invested = self.flows(month)
+            if category:
+                spent, income = {category: spent.get(category, ZERO)}, {category: income.get(category, ZERO)}
+            out.append({"month": month, "income": euro(total(income.values())),
+                        "spent": euro(total(spent.values())), "invested": euro(invested)})
+        return out
+
+    # --- plan --------------------------------------------------------------
+
+    @cached_property
+    def repeating(self):
+        return recurring(self.bookings, self.today)
+
+    def fixed(self):
+        """Regular payments and income, the biggest per year first."""
+        def show(r):
+            return {**{k: r[k] for k in ("key", "payee", "kind", "every", "count")},
+                    **{k: r[k].isoformat() for k in ("last", "next", "since")},
+                    "amount": euro(r["amount"]), "perYear": euro(r["perYear"]),
+                    "before": euro(r["before"]) if r["before"] else None,
+                    "categoryName": self.as_json(r["booking"])["categoryName"]}
+        costs = [r for r in self.repeating if r["kind"] != "income"]
+        return {"items": [show(r) for r in self.repeating], "perMonth": euro(total(r["perYear"] for r in costs) / 12),
+                "incomePerMonth": euro(total(r["perYear"] for r in self.repeating if r["kind"] == "income") / 12)}
+
+    def budgets(self):
+        """Every category with what it usually costs, and the limit the user gave it."""
+        now = self.flows(self.month)[1]
+        before = [self.flows(shift(self.month, -n))[1] for n in range(1, 7)]
+        names = {*now, *(c for m in before for c in m), *self.decided.limits}
+        rows = [{"id": c, "name": self.category_name(c), "spent": euro(now.get(c, ZERO)),
+                 "usual": euro(total(m[c] for m in before) / 6), "limit": self.decided.limits.get(c)} for c in names]
+        return sorted(rows, key=lambda r: (r["limit"] is None, -max(r["usual"], r["spent"])))
+
+    def goals(self):
+        own = [a for a in self.ledger.accounts if not is_shared(a) and a not in self.ledger.holding_accounts]
+        cash = total(self.balance(a) for a in own)
+        out = []
+        for goal in self.decided.goals:
+            saved = self.balance(goal["account"]) if goal["account"] in self.ledger.positions else cash
+            missing = max(Decimal(str(goal["target"])) - saved, ZERO)
+            left = None
+            if goal["due"]:
+                due = date.fromisoformat(goal["due"])
+                left = max((due.year - self.today.year) * 12 + due.month - self.today.month, 1)
+            out.append({**goal, "saved": euro(saved), "perMonth": euro(missing / left) if left and missing else None})
+        return out
+
+    def plan(self):
+        return {"fixed": self.fixed(), "budgets": self.budgets(), "goals": self.goals()}
+
+    # --- wealth ------------------------------------------------------------
+
+    def price(self, currency, month=None):
+        """The ledger's price, or a newer one from a source. (None, None) if nobody knows."""
+        price, day = self.ledger.price(currency, month)
+        fresh = self.live.prices.get(currency)
+        if fresh and (month is None or month >= fresh[1][:7]) and (day is None or fresh[1] >= day):
+            return fresh
+        return price, day
+
+    def holdings(self, account, month=None):
+        out = []
+        for currency, units, cost, price, day, _ in self.ledger.holdings(account, month):
+            if currency != BASE:
+                price, day = self.price(currency, month)
+            out.append((currency, units, cost, price, day, cost if price is None else units * price))
+        return out
+
+    def balance(self, account, month=None):
+        extra = self.provisional.get(account, ZERO) if month is None or month >= self.month else ZERO
+        return total(h[5] for h in self.holdings(account, month)) + extra
+
+    def wealth(self, first=None, until=None):
+        until, month = until or self.month, first or shift(self.month, -24)
+        month, series = max(month, self.first_month), []
+        while month <= until:
+            cash = invested = joint = ZERO
+            for account in self.ledger.accounts:
+                value = self.balance(account, month)
+                if is_shared(account):
+                    joint += value
+                elif account in self.ledger.holding_accounts:
+                    invested += value
+                else:
+                    cash += value
+            invested += total(self.wallet_value(w, month) for w in self.live.wallets)
+            series.append({"month": month, "cash": euro(cash), "invested": euro(invested), "shared": euro(joint)})
+            month = shift(month, 1)
+        return series
+
+    def wallet_value(self, wallet, month=None):
+        """`wallet.days` holds (day, units) whenever the balance changed."""
+        known = [units for day, units in wallet["days"] if month is None or day[:7] <= month]
+        price, _ = self.price(wallet["currency"], month)
+        return known[-1] * price if known and price is not None else ZERO
+
+    def accounts(self):
+        def held(rows):
+            return [{"currency": c, "units": float(u), "cost": euro(cost) if cost else None,
+                     "price": float(p) if p is not None else None, "priceDay": day, "value": euro(v)}
+                    for c, u, cost, p, day, v in rows if c != BASE]
+        out = []
+        for account in self.ledger.accounts:
+            parts = [p for p in account.split(":")[1:] if p != "Joint"]
+            rows = self.holdings(account)
+            out.append({
+                "id": account, "bank": spaced(parts[0]), "name": spaced(":".join(parts[1:]) or parts[0]),
+                "shared": is_shared(account), "atCost": any(h[0] != BASE and h[3] is None for h in rows),
+                "invested": account in self.ledger.holding_accounts, "holdings": held(rows),
+                "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
+                "pending": euro(self.provisional.get(account, ZERO)),
+                "first": self.ledger.first[account], "last": self.ledger.last[account]})
+        for w in self.live.wallets:
+            price, day = self.price(w["currency"])
+            units, value = w["days"][-1][1], self.wallet_value(w)
+            out.append({
+                "id": w["id"], "bank": w["name"], "name": w["name"], "shared": False, "atCost": False, "invested": True,
+                "holdings": held([(w["currency"], units, None, price, day, value)]), "balance": euro(value),
+                "closed": False, "pending": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
+        return out
+
+    # --- bookings ----------------------------------------------------------
+
+    @staticmethod
+    def category_name(category):
+        return "To the shared account" if category == SHARED_CATEGORY else humanise(category)
+
+    @staticmethod
+    def main_category(b):
+        main = max((s for s in b.splits if s.kind == b.kind), key=lambda s: abs(s.amount), default=None)
+        return main.category if main else None
+
+    @staticmethod
+    def is_open(b):
+        return b.kind in ("expense", "income") and any(s.category == UNCATEGORISED for s in b.splits)
+
+    def as_json(self, b):
+        category = self.main_category(b)
+        return {
+            "id": b.id, "date": b.day.isoformat(), "payee": b.payee or b.note or "No name", "note": b.note,
+            "kind": b.kind, "amount": euro(b.amount), "shared": b.shared, "accounts": b.accounts,
+            "category": category, "categoryName": self.category_name(category) if category else None,
+            "changed": self.origin.get(b.id), "pending": b.pending, "units": {c: float(n) for c, n in b.units.items()}}
+
+    def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False):
+        words = text.lower().split()
+        for b in self.by_month.get(month, ()) if month else self.bookings:
+            if scope and b.shared != (scope == "shared"):
+                continue
+            if kind and b.kind != kind:
+                continue
+            if account and account not in b.accounts:
+                continue
+            if only_open and not self.is_open(b):
+                continue
+            if category == SHARED_CATEGORY:
+                if b.kind != "shared":
+                    continue
+            elif category and not any(s.category == category for s in b.splits):
+                continue
+            if words:
+                amount = f"{abs(b.amount):.2f}"
+                hay = f"{b.payee} {b.note} {amount} {amount.replace('.', ',')}".lower()
+                if not all(word in hay for word in words):
+                    continue
+            yield b
+
+    def search(self, *, offset=0, limit=60, **filters):
+        found = list(self.find(**filters))
+        return {"bookings": [self.as_json(b) for b in found[offset:offset + limit]], "total": len(found),
+                "sum": euro(total(b.amount for b in found if b.kind != "transfer")),
+                "next": offset + limit if len(found) > offset + limit else None}
+
+    def table(self, **filters):
+        """The same bookings as CSV. A leading ' keeps a spreadsheet from running a name as a formula."""
+        def safe(text):
+            return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+        out = io.StringIO()
+        rows = csv.writer(out)
+        rows.writerow(["date", "amount", "currency", "payee", "note", "kind", "category", "shared", "accounts", "id"])
+        for b in self.find(**filters):
+            rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(b.payee), safe(b.note), b.kind,
+                           self.main_category(b) or "", "yes" if b.shared else "", " ".join(b.accounts), b.id])
+        return out.getvalue()
+
+    def same_payee(self, booking):
+        key = payee_key(booking.payee)
+        return [b for b in self.bookings if b.kind == booking.kind and payee_key(b.payee) == key]
+
+    @cached_property
+    def guesser(self):
+        return Guess(self.bookings, self.main_category)
+
+    def details(self, b):
+        same = self.same_payee(b) if payee_key(b.payee) else [b]
+        year = [x for x in same if x.day.year == b.day.year]
+        known = self.ledger.categories.get(b.kind, ())
+        return {**self.as_json(b), "samePayee": len(same), "sameYear": len(year),
+                "sameYearSum": euro(total(x.amount for x in year)),
+                "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
+                if self.is_open(b) else [],
+                "splits": [{"kind": s.kind, "category": s.category, "name": self.category_name(s.category),
+                            "amount": euro(s.amount)} for s in b.splits]}
+
+    def categories(self):
+        return {kind: [{"id": c, "name": self.category_name(c)} for c in sorted(names)]
+                for kind, names in self.ledger.categories.items()}

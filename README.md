@@ -1,0 +1,60 @@
+<p align="center"><img src="web/icons/logo.svg" alt="A crow with a 50 euro note in its beak" width="160"></p>
+
+<p align="center">
+  <a href="https://github.com/pschmitt/fuffies/actions/workflows/test.yaml"><img src="https://github.com/pschmitt/fuffies/actions/workflows/test.yaml/badge.svg" alt="test"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
+</p>
+
+<h1 align="center">Fuffies</h1>
+
+<p align="center">Your money, counted in fifties: a personal finance app on top of a Beancount ledger.</p>
+
+A *Fuffi* is German slang for a 50 euro note. Fuffies shows how many of them
+are left this month, where the others went and what you own. The numbers come
+from a plain-text [Beancount](https://github.com/beancount/beancount) ledger,
+which Fuffies reads and never changes.
+
+## Features
+
+- **The month at a glance**: what is left, what is still to come and where it
+  went, next to what you usually spend.
+- **Bookings**: search 20 years of them while you type, sort the open ones and
+  let a rule remember the shop.
+- **Shared accounts**: kept apart from your own money.
+- **Wealth**: cash, shares and coins month by month.
+- **Installable web app**: opens at once, also without a connection, by day and
+  by night.
+- **OpenID Connect sign-in**: authorization code flow with PKCE.
+- **HTTP API**: everything the app shows, described with OpenAPI.
+
+## Install
+
+On NixOS add the flake input `github:pschmitt/fuffies` and set
+`services.fuffies`. See [Install](docs/install.md) for the options and for
+other systems.
+
+## Quick start
+
+Try it with an invented ledger, without a sign-in and on this machine only:
+
+```sh
+git clone https://github.com/pschmitt/fuffies && cd fuffies
+nix develop                                        # or install the Python packages yourself
+python -m tests.demo demo.beancount                # writes two years of made-up bookings
+export FUFFIES_LEDGER=demo.beancount FUFFIES_DEV_USER=me
+python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
+```
+
+`FUFFIES_DEV_USER` switches the sign-in off. Never set it on a server.
+
+## Documentation
+
+| Topic | |
+|---|---|
+| [Install](docs/install.md) | NixOS module, settings, sign-in, how the ledger should look |
+
+## License
+
+[GPL-3.0-or-later](LICENSE). `fuffies/reader.py` is a separate program under
+GPL-2.0-or-later, because Beancount is GPL-2.0-only. The font Archivo is under
+the [SIL Open Font License](web/fonts/archivo-LICENSE.txt).

@@ -1,0 +1,92 @@
+// Small helpers: elements, numbers, dates and the API.
+export const VERSION = document.body.dataset.version;
+export const asset = (name) => `/s/${VERSION}/${name}`;
+
+/** h('p', {class: 'x', onclick}, 'text', child): text is always text, never markup. */
+export function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key.startsWith('--')) node.style.setProperty(key, value);
+    else if (key === 'art') node.innerHTML = value; // only constants from art.js
+    else if (key === 'value') node.value = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  node.append(...children.flat(3).filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+export function s(tag, props, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (value !== undefined && value !== null) node.setAttribute(key, value);
+  }
+  node.append(...children.flat(3).filter(Boolean));
+  return node;
+}
+
+const locale = navigator.language;
+const whole = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+const exact = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
+const plus = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
+const short = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
+export const euros = (value) => whole.format(Math.round(value) || 0);
+export const cents = (value) => exact.format(value);
+export const signed = (value) => plus.format(value);
+export const compact = (value) => short.format(value);
+export const count = (n, one, many = `${one}s`) => `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
+
+const at = (iso) => new Date(`${iso.length === 7 ? `${iso}-01` : iso}T12:00:00`);
+const format = (options) => { const f = new Intl.DateTimeFormat('en-GB', options); return (iso) => f.format(at(iso)); };
+export const monthName = format({ month: 'long', year: 'numeric' });
+export const monthShort = format({ month: 'short' });
+export const monthYear = format({ month: 'short', year: 'numeric' });
+export const dayShort = format({ day: 'numeric', month: 'short' });
+export const dayFull = format({ day: 'numeric', month: 'long', year: 'numeric' });
+const weekday = format({ weekday: 'long', day: 'numeric', month: 'long' });
+export const dayName = (iso) => (iso.slice(0, 4) === String(new Date().getFullYear()) ? weekday(iso) : `${weekday(iso)} ${iso.slice(0, 4)}`);
+export function shift(month, by) {
+  const [year, number] = month.split('-').map(Number);
+  const index = year * 12 + number - 1 + by;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+export class SignedOut extends Error {}
+const ANSWERS = 'answers';
+
+export async function call(path, { method = 'GET', body, signal } = {}) {
+  const response = await fetch(`/api/v1${path}`, {
+    method, signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    await self.caches?.delete(ANSWERS);
+    throw new SignedOut();
+  }
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
+  return data;
+}
+
+/** Shows the last known answer at once, then the current one if it differs. */
+export async function load(path, show) {
+  const cache = await self.caches?.open(ANSWERS).catch(() => null);
+  const key = `/api/v1${path}`;
+  const before = await cache?.match(key).then((hit) => hit?.text());
+  if (before) show(JSON.parse(before), true);
+  let data;
+  try {
+    data = await call(path);
+  } catch (error) {
+    if (before && !(error instanceof SignedOut) && !navigator.onLine) return;
+    throw error;
+  }
+  const now = JSON.stringify(data);
+  if (now !== before) {
+    show(data, false);
+    cache?.put(key, new Response(now, { headers: { 'Content-Type': 'application/json' } }));
+  }
+}

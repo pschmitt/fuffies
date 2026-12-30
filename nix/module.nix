@@ -1,0 +1,155 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.services.fuffies;
+  inherit (lib) mkOption types;
+in
+{
+  options.services.fuffies = {
+    enable = lib.mkEnableOption "Fuffies, a personal finance app on top of a Beancount ledger";
+
+    package = mkOption {
+      type = types.package;
+      description = "The Fuffies package.";
+    };
+
+    ledger = mkOption {
+      type = types.path;
+      example = "/srv/finance/ledger/main.beancount";
+      description = "The Beancount ledger. Fuffies only reads it.";
+    };
+
+    host = mkOption {
+      type = types.str;
+      default = "127.0.0.1";
+      description = "Address to listen on. Put a reverse proxy with TLS in front.";
+    };
+
+    port = mkOption {
+      type = types.port;
+      default = 5050;
+      description = "Port to listen on.";
+    };
+
+    hostNames = mkOption {
+      type = types.nonEmptyListOf types.str;
+      example = [ "fuffies.example.com" ];
+      description = "Names people open it under. Sign-in works on these only.";
+    };
+
+    user = mkOption {
+      type = types.str;
+      default = "fuffies";
+      description = "User to run as. It must be able to read the ledger. The default one is created.";
+    };
+
+    group = mkOption {
+      type = types.str;
+      default = "fuffies";
+      description = "Group to run as.";
+    };
+
+    inbox = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = "/srv/finance/inbox";
+      description = "Folder for files added in the app. Without it the app takes none.";
+    };
+
+    oidc = {
+      issuer = mkOption {
+        type = types.str;
+        example = "https://id.example.com/oauth2/openid/fuffies";
+        description = "OpenID Connect issuer.";
+      };
+      clientId = mkOption {
+        type = types.str;
+        default = "fuffies";
+        description = "OAuth2 client id.";
+      };
+      clientSecretFile = mkOption {
+        type = types.path;
+        description = "File with the client secret.";
+      };
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    users = lib.mkIf (cfg.user == "fuffies") {
+      users.fuffies = {
+        isSystemUser = true;
+        inherit (cfg) group;
+      };
+      groups.fuffies = { };
+    };
+
+    systemd.tmpfiles.rules = lib.optional (
+      cfg.inbox != null
+    ) "d ${cfg.inbox} 0700 ${cfg.user} ${cfg.group} - -";
+
+    systemd.services.fuffies = {
+      description = "Fuffies, personal finance";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [
+        "network-online.target"
+        "systemd-tmpfiles-setup.service"
+      ];
+      unitConfig.RequiresMountsFor = [ (dirOf cfg.ledger) ];
+      environment = {
+        FUFFIES_LEDGER = cfg.ledger;
+        FUFFIES_DATABASE = "/var/lib/fuffies/fuffies.sqlite";
+        FUFFIES_HOSTS = toString cfg.hostNames;
+        FUFFIES_OIDC_ISSUER = cfg.oidc.issuer;
+        FUFFIES_OIDC_CLIENT = cfg.oidc.clientId;
+        FUFFIES_OIDC_SECRET_FILE = "%d/oidc";
+      }
+      // lib.optionalAttrs (cfg.inbox != null) { FUFFIES_INBOX = cfg.inbox; };
+      serviceConfig = {
+        ExecStart = "${lib.getExe cfg.package} --host ${cfg.host} --port ${toString cfg.port}";
+        LoadCredential = [ "oidc:${cfg.oidc.clientSecretFile}" ];
+        User = cfg.user;
+        Group = cfg.group;
+        StateDirectory = "fuffies";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        Restart = "on-failure";
+        RestartSec = 3;
+
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+        ReadWritePaths = lib.optional (cfg.inbox != null) cfg.inbox;
+        CapabilityBoundingSet = "";
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        NoNewPrivileges = true;
+        PrivateDevices = true;
+        PrivateTmp = true;
+        ProtectClock = true;
+        ProtectControlGroups = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectKernelTunables = true;
+        ProtectProc = "invisible";
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+        ];
+      };
+    };
+  };
+}
