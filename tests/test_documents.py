@@ -59,6 +59,15 @@ def test_csv_with_preamble_cp1252_and_balance():
     assert s.balance == Decimal("1184.56")
 
 
+def test_csv_boursobank_calls_the_amount_a_balance_too():
+    text = """"Date Opération";"Date Valeur";Libellé;"Libellé Suggéré";Solde;Commentaire;"Numéro Compte";Solde
+2026-02-03;2026-02-03;"CARTE LADEN";laden;-30,00;;00012345678;70.00
+2026-02-01;2026-02-01;"VIR SALAIRE";salaire;100,00;;00012345678;70.00
+"""
+    statement = documents.read("a.csv", text.encode()).statements[0]
+    assert [str(r.amount) for r in statement.rows] in (["-30.00", "100.00"], ["100.00", "-30.00"])
+
+
 def test_csv_with_a_missing_booking_is_refused():
     wrong = ING.replace("1.234,56;EUR;1.234,56;EUR", "1.234,56;EUR;1.200,00;EUR").replace(
         "27.02.2026;27.02.2026", "28.02.2026;28.02.2026")

@@ -3,6 +3,7 @@
 Kept in a database of its own. Neither an import nor a rebuilt ledger touches it.
 """
 
+import contextlib
 import hashlib
 import secrets
 import sqlite3
@@ -35,11 +36,23 @@ def digest(token):
 
 class Store:
     def __init__(self, path):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
         self.version = 0
+
+    @contextlib.contextmanager
+    def together(self):
+        """Many writes at once: all of them are stored, or none."""
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                yield
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+            self.db.execute("COMMIT")
 
     def _write(self, sql, *args, numbers=True):
         """`numbers`: the change can show in the computed answers, so they are made again."""

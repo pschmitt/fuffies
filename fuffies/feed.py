@@ -167,13 +167,17 @@ class Feed:
         """Store what a source found. The same report twice changes nothing."""
         today = today or date.today()
         for s in found.statements:
-            self._stream(source, s.key, s.name, s.currency, False, s.balance, s.balance_day)
-            self._rows(source, s.key, s.rows, s.since, s.until, today)
+            with self.store.together():
+                self._stream(source, s.key, s.name, s.currency, False, s.balance, s.balance_day)
+                self._rows(source, s.key, s.rows, s.since, s.until, today)
         for w in found.wallets:
-            self._stream(source, w.key, w.name, w.currency, True, w.units, None)
-            self._rows(source, w.key, w.rows, min((r.day for r in w.rows), default=None), None, today)
-        for p in found.prices:
-            self._write("INSERT OR REPLACE INTO prices VALUES (?, ?, ?)", p.currency, p.day.isoformat(), str(p.price))
+            with self.store.together():
+                self._stream(source, w.key, w.name, w.currency, True, w.units, None)
+                self._rows(source, w.key, w.rows, min((r.day for r in w.rows), default=None), None, today)
+        with self.store.together():
+            for p in found.prices:
+                self._write("INSERT OR REPLACE INTO prices VALUES (?, ?, ?)",
+                            p.currency, p.day.isoformat(), str(p.price))
         self.version += 1
 
     def _stream(self, source, key, name, currency, wallet, balance, balance_day):

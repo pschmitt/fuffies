@@ -665,6 +665,10 @@ def table_of(text):
         except csv.Error:
             continue
         for index, row in enumerate(rows[:60]):
+            names = list(map(tidy, row))
+            if names.count("solde") == 2 and "montant" not in names:
+                # BoursoBank's web export calls the amount "Solde" as well. The balance comes last.
+                row = ["Montant" if i == names.index("solde") else c for i, c in enumerate(row)]
             roles = roles_of(row)
             if is_header(roles) and (best is None or len(roles) > best[0]):
                 best = (len(roles), rows[:index], row, rows[index + 1:])
