@@ -1,0 +1,116 @@
+"""Where bookings, balances and prices come from besides the ledger.
+
+One module per kind of source. A source only reports what it sees now; feed.py
+stores it, removes duplicates and shows the rest. The contract:
+
+- `fetch` is a plain function and runs in a thread of its own. It reports the
+  complete state, never "what is new": the same call twice gives the same rows.
+- It returns `Found`, or raises `NeedsYou` when a person has to do something, or
+  `Failed` with one sentence for that person. Any other exception is a bug.
+- `config` holds the values of `fields`. `memory` is a dict of the source's own
+  that is kept as JSON between runs (cursors, a session, a bank's system id).
+- Nothing secret goes into a message, an exception or the log.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Row:
+    """One booking as the bank reports it, seen from the account: negative is money that left."""
+
+    day: date
+    amount: Decimal
+    payee: str = ""  # who is on the other side, "" if unknown
+    note: str = ""  # purpose, remittance text
+    ref: str = ""  # the bank's own id, only if it stays the same in every fetch
+    iban: str = ""  # of the other side
+    pending: bool = False  # the bank has not booked it for good
+
+
+@dataclass
+class Statement:
+    """What a source says about one account."""
+
+    key: str  # what the source calls it: the IBAN if there is one
+    name: str  # for people, e.g. "Checking 1234"
+    rows: list[Row] = field(default_factory=list)
+    since: date | None = None  # from this day on the rows are complete; None: they are not
+    until: date | None = None  # up to this day; None: up to now
+    balance: Decimal | None = None  # of booked rows
+    balance_day: date | None = None  # the balance is of the end of this day; None: now
+    currency: str = "EUR"
+
+
+@dataclass
+class Wallet:
+    """Coins or shares held somewhere. `rows` are changes in units, if the source knows them."""
+
+    key: str
+    name: str
+    currency: str  # BTC, XMR, ...
+    units: Decimal
+    rows: list[Row] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Price:
+    currency: str
+    price: Decimal  # in euros
+    day: date
+
+
+@dataclass
+class Found:
+    statements: list[Statement] = field(default_factory=list)
+    wallets: list[Wallet] = field(default_factory=list)
+    prices: list[Price] = field(default_factory=list)
+    note: str = ""  # one sentence worth telling, e.g. "The bank wants a new consent on 27 May."
+
+
+class Failed(Exception):
+    """It did not work. The text is one plain sentence for the user."""
+
+
+class NeedsYou(Exception):  # noqa: N818
+    """Only a person can go on. The next `fetch` gets the answer."""
+
+    def __init__(self, question, *, kind="confirm", link=None):
+        """kind: "confirm" (done in another app, then go on), "code" (type something), "link" (open it)."""
+        super().__init__(question)
+        self.question, self.kind, self.link = question, kind, link
+
+
+@dataclass(frozen=True)
+class Field:
+    """One value the user gives. The form is made from these."""
+
+    name: str
+    label: str
+    kind: str = "text"  # text, secret, number, choice, lines (a text of several lines)
+    hint: str = ""
+    needed: bool = True
+    choices: tuple[tuple[str, str], ...] = ()  # (value, label)
+    default: str = ""
+
+
+class Source(ABC):
+    kind: str  # the module's short name, stays for ever
+    title: str  # "Bank (FinTS)"
+    about: str  # one sentence: what you get and what you need
+    every: int = 360  # minutes between two runs
+    fields: tuple[Field, ...] = ()
+
+    def __init__(self, config: dict, memory: dict):
+        self.config, self.memory = config, memory
+
+    @abstractmethod
+    def fetch(self, since: date, answer: str | None = None) -> Found:
+        """Everything from `since` on, or as far back as the source goes.
+
+        `answer` is what the user said to the last `NeedsYou`: the code, or "" for "done".
+        For kind "link" it is the query string the link came back with.
+        """
