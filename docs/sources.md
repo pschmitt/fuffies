@@ -71,9 +71,13 @@ Some banks have no interface at all, only an export on their website. A
 `browser` source signs in there once a day with a browser of your
 [browser-daemon](https://github.com/pschmitt/browser-daemon) and downloads it.
 There are recipes for **PayPal** (the activity report as CSV) and **Trade
-Republic** (the transaction export). Both follow public descriptions and have not
-been tried on the real sites yet. If a site looks different, the source names the
-step it did not find and does nothing else.
+Republic** (the transaction export). The one for Trade Republic follows public
+descriptions and has not been tried on the real site yet. If a site looks
+different, the source names the step it did not find and does nothing else.
+
+An account like PayPal takes in from a bank what it pays, on the same day. If the
+bank's debit is known already, that debit stays the one purchase: Fuffies counts
+nothing twice and only adds the shop's name where the bank does not know it.
 
 browser-daemon has to allow runs (`services.browser-daemon.run.enable`). Give
 Fuffies a **run token** of it, not its cluster secret: the token only works for

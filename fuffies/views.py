@@ -51,6 +51,7 @@ class Live:
     openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
     ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
     settled: set = field(default_factory=set)  # ledger bookings a live one shows with both sides
+    names: dict = field(default_factory=dict)  # booking -> payee, where the bank only names PayPal or the like
 
 
 def shift(month, by):
@@ -88,7 +89,9 @@ class Views:
         self.origin, self.contacts = {}, {}  # by booking
         self.book = Book(self.decided.contacts, self.decided.accounts, logos)
         listed = [b for b in ledger.bookings if b.id not in self.live.settled]
-        self.bookings = [self._apply(b) for b in [*listed, *self.live.bookings]]
+        names = self.live.names
+        self.bookings = [self._apply(replace(b, payee=names[b.id]) if b.id in names else b)
+                         for b in [*listed, *self.live.bookings]]
         self.bookings.sort(key=lambda b: (b.day, b.order), reverse=True)
         self.by_id = {b.id: b for b in self.bookings}
         self.by_month = defaultdict(list)

@@ -42,6 +42,12 @@ class Away(Failed):
     again = True
 
 
+class Slow(Failed):
+    """The AI answers, but not for this document."""
+
+    slow = True
+
+
 class Wrong(Exception):  # noqa: N818
     """The answer does not hold. The text goes back to the AI."""
 
@@ -84,16 +90,20 @@ class Reader:
 
     def _ask(self, messages):
         body = {"model": self.model, "messages": messages, "temperature": 0,
-                "response_format": {"type": "json_object"}}
+                "response_format": {"type": "json_object"},
+                # Qwen and others think for minutes before they answer. Copying a table needs none of that.
+                "chat_template_kwargs": {"enable_thinking": False}}
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         try:
             with httpx.Client(timeout=httpx.Timeout(300, connect=20), transport=self.transport) as client:
                 def post(body):
                     return client.post(f"{self.url}/chat/completions", json=body, headers=headers)
                 answer = post(body)
-                if answer.status_code == 400:  # some servers or models do not know these two
-                    del body["response_format"], body["temperature"]
-                    answer = post(body)
+                for extras in (("chat_template_kwargs",), ("response_format", "temperature")):
+                    if answer.status_code in (400, 422):  # some servers or models do not know these
+                        for name in extras:
+                            del body[name]
+                        answer = post(body)
                 if answer.status_code in (400, 413, 422):
                     # Too many pages or too much text for it, or is something wrong with the server's settings?
                     hello = [{"role": "user", "content": "Answer with the word yes."}]
@@ -102,7 +112,7 @@ class Reader:
         except httpx.ReadTimeout:
             # It works on this one for too long. The other documents must not wait for it for ever.
             if self._well():
-                raise Failed("the AI took too long for this document") from None
+                raise Slow("the AI took too long for this document") from None
             raise Away("the AI is not responding") from None
         except httpx.HTTPError:
             raise Away("the AI is not responding") from None

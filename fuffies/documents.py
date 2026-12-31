@@ -1058,7 +1058,9 @@ class Shelf:
         except Failed as error:
             if getattr(error, "again", False):  # the AI was away, the file is not to blame
                 raise
-            self.kept[digest] = {"statements": []}
+            tries = self.kept.get(digest, {}).get("tries", 0) + 1
+            slow = getattr(error, "slow", False) and tries < 3  # it may be quicker another time
+            self.kept[digest] = {"waits": WAITS, "tries": tries, "statements": []} if slow else {"statements": []}
             return str(error)
         self.kept[digest] = {"statements": [pack(s) for s in found.statements]}
         return found.note

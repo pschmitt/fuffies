@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from fuffies import documents
-from fuffies.ai import Reader
+from fuffies.ai import Reader, Slow
 from fuffies.documents import Shelf, pack, read, unpack
 from fuffies.sources import Failed, Found, Row, Statement
 from fuffies.sources import mail as mail_module
@@ -403,9 +403,16 @@ def test_scan_is_sent_as_pictures():
 
 
 def test_server_that_knows_no_json_mode():
+    model = Model(400, 400, said())
+    read("x", pdf(LINES), model.reader())
+    assert ["response_format" in a for a in model.asked] == [True, True, False]
+
+
+def test_a_model_is_asked_not_to_think():
     model = Model(400, said())
     read("x", pdf(LINES), model.reader())
-    assert "response_format" in model.asked[0] and "response_format" not in model.asked[1]
+    assert model.asked[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "chat_template_kwargs" not in model.asked[1] and "response_format" in model.asked[1]
 
 
 # --- memory ----------------------------------------------------------------
@@ -415,6 +422,21 @@ def test_statements_survive_json():
     assert unpack(json.loads(json.dumps(pack(s)))) == s
     empty = Statement("k", "n")
     assert unpack(json.loads(json.dumps(pack(empty)))) == empty
+
+
+def test_a_document_that_takes_too_long_gets_three_tries():
+    class Late:
+        def read(self, **_):
+            raise Slow("the AI took too long for this document")
+
+    shelf, content = Shelf({}), pdf(LINES)
+    for again in (True, True, False):
+        assert "too long" in shelf.add("d", "x", content, Late())
+        assert shelf.has("d", Late()) is not again
+    shelf = Shelf({})
+    shelf.add("d", "x", content, Late())
+    shelf.add("d", "x", content, Model(said()).reader())
+    assert len(shelf.statements()) == 1
 
 
 def test_shelf_waits_for_an_ai():
@@ -522,7 +544,7 @@ def test_a_document_that_takes_too_long_does_not_stop_the_others(tmp_path):
     model = Model(httpx.ReadTimeout("slow"), "yes")
     found, memory = look(tmp_path, {}, reader=model.reader())
     assert found.note == "a.pdf could not be read: the AI took too long for this document."
-    assert look(tmp_path, memory, reader=model.reader())[0].note == ""  # not again
+    assert len(look(tmp_path, memory, reader=Model(said()).reader())[0].statements) == 1  # quicker the next time
     model = Model(httpx.ReadTimeout("slow"), httpx.ReadTimeout("slow"))
     found, _ = look(tmp_path, {}, reader=model.reader())
     assert "the AI is not responding" in found.note
@@ -531,11 +553,11 @@ def test_a_document_that_takes_too_long_does_not_stop_the_others(tmp_path):
 def test_a_document_the_ai_refuses_does_not_stop_the_others(tmp_path):
     (tmp_path / "book.pdf").write_bytes(pdf(LINES))
     os.utime(tmp_path / "book.pdf", (10**9, 10**9))
-    model = Model(400, 400, "yes")  # it answers, but not to this document
+    model = Model(400, 400, 400, "yes")  # it answers, but not to this document
     found, memory = look(tmp_path, {}, reader=model.reader())
     assert found.note == "book.pdf could not be read: the document is too large for the AI."
     assert look(tmp_path, memory, reader=model.reader())[0].note == "" and not model.answers
-    model = Model(400, 400, 400)  # it answers to nothing: the settings are wrong
+    model = Model(400, 400, 400, 400)  # it answers to nothing: the settings are wrong
     with pytest.raises(Failed, match=r"error \(400\)") as error:
         model.reader().read("text")
     assert error.value.again

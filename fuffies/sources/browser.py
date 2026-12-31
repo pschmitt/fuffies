@@ -159,7 +159,9 @@ class Browser(Source):
         found = shelf.statements()
         for n, s in enumerate(found):
             if s.key.startswith("file:"):  # the file does not say whose it is
-                found[n] = replace(s, name=recipe.title if s.currency == "EUR" else f"{recipe.title} {s.currency}")
+                extra = "" if s.currency == "EUR" else s.currency
+                found[n] = replace(s, key=":".join(filter(None, (self.config["bank"], extra))),
+                                   name=f"{recipe.title} {extra}".strip())
         return Found(statements=found, note="" if found else f"{recipe.title} has no transactions in this period.")
 
     # --- a refused password ------------------------------------------------

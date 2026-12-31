@@ -313,3 +313,63 @@ def test_what_a_coin_cost_when_the_amount_moved():
     assert cost_now(held, cost, Decimal("2.1"), price) == 650  # more than booked: at today's price, no gain
     assert cost_now(held, cost, Decimal("1.5"), price) == 450  # sold a quarter
     assert cost_now(held, cost, Decimal(3), price) is None and cost_now(held, None, Decimal("2.1"), price) is None
+
+
+# --- an account money only passes through -----------------------------------
+
+PAYPAL = "Assets:PayPal"
+
+
+def through(feed, shops, extra=()):
+    """What PayPal reports: each payment and, the same day, the money for it from the bank."""
+    rows = [r for n, amount, shop in shops for r in (
+        Row(day(n), Decimal(amount), shop), Row(day(n), -Decimal(amount), ""))]
+    source = feed.add_source("browser", "PayPal", {})
+    take(feed, [*rows, *extra], source=source, key="paypal", account=PAYPAL, whole=False)
+    return source
+
+
+SHOPS = [(1, "-20.00", "Book corner"), (5, "-7.50", "Cinema"), (9, "-12.00", "Hotel Seeblick"), (12, "-3.99", "Kiosk")]
+
+
+def test_a_payment_through_paypal_is_not_counted_twice(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [
+        (day(3), "-20.00", "PayPal (merchant unknown)", ""), (day(6), "-7.50", "PAYPAL *CINEMA", ""),
+        (day(11), "-12.00", "Hotel Seeblick", "PayPal"), (day(14), "-3.99", "PayPal", ""),
+        (day(12), "-20.00", "Greengrocer", "")])
+    source = through(feed, SHOPS)
+    overlay = feed.overlay(ledger, TODAY)
+    assert overlay.live.bookings == [] and overlay.reports[source, "paypal"].provisional == 0
+    views = Views(ledger, None, overlay.live, TODAY)
+    assert sorted(b.payee for b in views.bookings if b.kind == "expense") == [
+        "Book corner", "Greengrocer", "Hotel Seeblick", "Kiosk", "PAYPAL *CINEMA"]
+    # A choice made while only PayPal knew of it stays with the bank's booking.
+    first = next(b for b in views.bookings if b.payee == "Book corner")
+    assert any(r.id in views.names_of(first) for r in feed.rows(source, "paypal"))
+
+
+def test_a_payment_through_paypal_the_bank_does_not_have_yet(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(n + 2), a, "PayPal", "") for n, a, _ in SHOPS])
+    through(feed, [*SHOPS, (28, "-50.00", "Florist")])
+    kinds = {(b.kind, b.payee, b.amount) for b in feed.overlay(ledger, TODAY).live.bookings}
+    assert kinds == {("expense", "Florist", Decimal("-50.00")), ("unmatched", "", Decimal("50.00"))}
+    # Then a connection reports the debit.
+    take(feed, [Row(day(29), Decimal("-50.00"), "PayPal Europe")], whole=False)
+    overlay = feed.overlay(ledger, TODAY)
+    (one,) = overlay.live.bookings
+    assert one.effect == {ACCOUNT: Decimal("-50.00")} and overlay.live.names == {one.id: "Florist"} | {
+        i: n for i, n in overlay.live.names.items() if i != one.id}
+
+
+def test_the_same_amount_at_a_bank_that_pays_nothing_through_paypal(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(2), "-20.00", "Greengrocer", "")])
+    through(feed, SHOPS)
+    assert sum(b.kind == "expense" for b in feed.overlay(ledger, TODAY).live.bookings) == 4
+
+
+def test_an_ordinary_account_is_none_that_money_passes_through(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(n), a, "PayPal", "") for n, a, _ in SHOPS])
+    rows = [Row(day(n), Decimal(a), shop) for n, a, shop in SHOPS] + [
+        Row(day(n), Decimal(100 + n), "Somebody") for n in range(4)] + [Row(day(1), Decimal("20.00"), "Refund")]
+    take(feed, rows, source=feed.add_source("files", "Other", {}), key=OTHER, account=SAVINGS, whole=False)
+    assert len(feed.overlay(ledger, TODAY).live.bookings) == len(rows)

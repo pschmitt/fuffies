@@ -40,7 +40,7 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   Bitcoin and Monero wallets. See [Sources and files](docs/sources.md).
 - **Bank websites**: for banks with nothing but a website, a browser of your
   [browser-daemon](https://github.com/pschmitt/browser-daemon) signs in once a
-  day and fetches the export. So far for PayPal and Trade Republic, both untested.
+  day and fetches the export. So far for PayPal, and untested for Trade Republic.
 - **BoursoBank and LCL**: optionally through [Woob](https://woob.tech), which signs
   in to their websites once a day. Not tried with a real account yet.
 - **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, pr
   PRIMARY KEY (currency, day));
 """
 DOCUMENTS = {"files", "folder", "mail", "bichon", "browser"}
+WEEK = 7  # how long a bank takes to be debited for a payment through PayPal
 IGNORE = ""  # the user does not want this account; None: not decided yet
 
 
@@ -146,7 +147,9 @@ class Feed:
         streams = self.streams()
         known = {s["key"]: s["account"] for s in streams if s["account"]}
         for s in streams:
-            if s["account"] is None and not s["wallet"]:
+            if s["account"] is None and not s["wallet"] and s["currency"] != BASE:
+                self.assign(s["source"], s["key"], IGNORE)  # nothing to decide: only euros are shown
+            elif s["account"] is None and not s["wallet"]:
                 sure = known.get(s["key"]) or suggest(ledger, self.rows(s["source"], s["key"]), sure=True)
                 if sure:
                     self.assign(s["source"], s["key"], sure)
@@ -280,12 +283,21 @@ class Feed:
                 openings[account] = self._opening(group, shown)
         known = {s["key"]: s["account"] for s in streams if s["account"] and not s["wallet"]}
         settled = self._settled(ledger, fresh, known, ibans)
+        through, was = {}, dict(links)
         bookings = self._bookings(ledger, fresh, known, settled)
+        for account, group in accounts.items():
+            bookings, hidden, names, ids = self._through(ledger, account, group, bookings, links)
+            for s in group:
+                gone = sum(r.id in hidden for r in self.rows(s["source"], s["key"])) if hidden else 0
+                reports[s["source"], s["key"]].provisional -= gone
+            through |= names
+            for booking, live in ids.items():
+                was[booking] = " ".join(filter(None, (was.get(booking), live)))
         self._remember([row.id for _, row in fresh if not row.shown])
         latest = {}
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
-        live = Live(bookings=bookings, was=links, wallets=wallets, prices=latest, openings=openings,
+        live = Live(bookings=bookings, was=was, names=through, wallets=wallets, prices=latest, openings=openings,
                     ibans=ibans, coins=coins, settled={b.id for b in settled.values()})
         return Overlay(live, reports)
 
@@ -428,6 +440,67 @@ class Feed:
                 used.add(id(twin))
             out.append(self._booking(account, row, other, twin, usual, ledger))
         return out
+
+    def _through(self, ledger, account, group, bookings, links):
+        """Purchases through an account like PayPal, which takes in what it pays on the same day.
+
+        The bank that was debited has them already. Its booking is the purchase, and gets the shop's name if it
+        has none. Returns (bookings, hidden ids, {booking: payee}, {booking: id of the row it stands for}).
+        """
+        every = [r for s in group for r in self.rows(s["source"], s["key"]) if not r.gone]
+        ins, outs = [r for r in every if r.amount > 0], [r for r in every if r.amount < 0]
+        both = pair([replace(r, amount=-r.amount).item for r in ins], [r.item for r in outs], 1)
+        nothing = bookings, set(), {}, {}
+        if len(both) < 4 or len(both) < .8 * len(ins):
+            return nothing  # an ordinary account
+        here = {b.id: b for b in bookings if list(b.effect) == [account] and b.kind in ("expense", "income")}
+        moves = [(plus.of, minus.of) for plus, minus in both if plus.of.id in here and minus.of.id in here]
+        banks = [b for b in [*ledger.bookings, *bookings]
+                 if b.kind in ("expense", "income") and len(b.effect) == 1 and account not in b.effect]
+        foreign = self._foreign(group)
+        service = words(account.partition(":")[2])
+        wanted = []
+        for plus, minus in moves:
+            back = plus.payee and not minus.payee  # a refund that went on to the bank
+            row = plus if back else minus
+            payee = row.payee or foreign.get(row.day, "")
+            wanted.append(Item(row.day, row.amount, words(payee) | service, (plus, minus, row, payee)))
+        found = pair(wanted, [Item(b.day, next(iter(b.effect.values())), words(b.payee, b.note), b) for b in banks],
+                     WEEK)
+        # The same amount once proves little, unless that bank is known to pay for this account.
+        payers = {next(iter(bank.of.effect)) for one, bank in found if one.words & bank.words}
+        payers |= {a for b in ledger.bookings if len(b.effect) == 2 and account in b.effect for a in b.effect}
+        payers |= {a for a, n in Counter(next(iter(bank.of.effect)) for _, bank in found).items() if n > 2}
+        hidden, names, ids = set(), {}, {}
+        for one, bank in found:
+            (plus, minus, row, payee), booking = one.of, bank.of
+            if next(iter(booking.effect)) not in payers:
+                continue
+            hidden |= {plus.id, minus.id}
+            ids[booking.id] = row.id
+            if payee and not words(payee) & words(booking.payee) and (
+                    not booking.payee or service & words(booking.payee)):
+                names[booking.id] = payee
+        # Money without a sender comes from a bank and is on its way, no income.
+        out, funds = [], {i for i, b in here.items() if b.amount > 0 and not b.payee}
+        for b in bookings:
+            if b.id in funds:
+                b = replace(b, kind="unmatched", splits=[])
+            elif b.id in here and not b.payee and b.amount < 0 and foreign.get(b.day):
+                b = replace(b, payee=foreign[b.day])
+            if b.id not in hidden:
+                out.append(b)
+        return out, hidden, names, ids
+
+    def _foreign(self, group):
+        """{day: payee} of payments in other currencies: in euros there is only the conversion, without a name."""
+        named = defaultdict(set)
+        for s in self.streams():
+            if s["currency"] != BASE and not s["wallet"] and any(s["source"] == g["source"] for g in group):
+                for r in self.rows(s["source"], s["key"]):
+                    if r.amount < 0 and r.payee and not r.gone:
+                        named[r.day].add(r.payee)
+        return {day: next(iter(payees)) for day, payees in named.items() if len(payees) == 1}
 
     @staticmethod
     def _arrived(account, row, first):
