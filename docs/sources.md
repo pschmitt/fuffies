@@ -75,6 +75,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 | `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, and coin wallets (a sensor with a coin as its unit) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
+| `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |
 | `bitcoin` | addresses and extended public keys, through an Esplora server |
 | `monero` | a wallet behind `monero-wallet-rpc` |
 | `coinbase` | balances, with a read-only API key |

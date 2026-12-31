@@ -36,6 +36,13 @@ WAITS = 3  # goes up when Fuffies itself learns to read more PDF files, so that 
 PDFIUM = threading.Lock()  # the library is not made for two threads
 
 
+class NoBookings(Failed):
+    """An export of a time in which nothing was booked."""
+
+    def __init__(self):
+        super().__init__("the table holds no bookings")
+
+
 class NoReader(Failed):
     """The file is fine, but only an AI might read it and none is set up."""
 
@@ -154,7 +161,7 @@ def read_zip(content, ai):
         raise Failed(f"the ZIP file holds more than {ZIP_MEMBERS} files")
     if any(m.flag_bits & 1 for m in members):
         raise Failed("the ZIP file has a password")
-    found, problems, size, missing = Found(), [], 0, 0
+    found, problems, size, missing, quiet = Found(), [], 0, 0, False
     for member in members:
         try:
             with archive.open(member) as handle:
@@ -172,8 +179,12 @@ def read_zip(content, ai):
         except NoReader as error:
             missing += 1
             problems.append(str(error))
+        except NoBookings:
+            quiet = True
         except Failed as error:
             problems.append(str(error))
+    if quiet and not problems and not found.statements:
+        raise NoBookings
     if missing and missing == len(problems) and not found.statements:
         raise NoReader(problems[0])
     if not found.statements:
@@ -781,7 +792,7 @@ def read_csv(text):
             rest.append(row)
             ended = bool(table)
     if not table:
-        raise Failed("the table holds no bookings")
+        raise NoBookings
     numeric = [cell(r, role) for _, r in table for role in ("amount", "debit", "credit")]
     money = Money(numeric)
     try:  # BoursoBank writes amounts with a comma and the balance with a point
@@ -799,7 +810,7 @@ def read_csv(text):
         if entry:
             entries.append(entry)
     if not entries:
-        raise Failed("the table holds no bookings")
+        raise NoBookings
     set_signs(entries, roles)
     groups = defaultdict(list)
     for e in entries:
@@ -1025,6 +1036,9 @@ class Shelf:
         except NoReader as error:
             self.kept[digest] = {"waits": WAITS, "statements": []}
             return str(error)
+        except NoBookings:  # nobody asked for this file just now, so there is nothing to tell
+            self.kept[digest] = {"statements": []}
+            return ""
         except Failed as error:
             if getattr(error, "again", False):  # the AI was away, the file is not to blame
                 raise

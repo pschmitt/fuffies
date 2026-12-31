@@ -17,6 +17,7 @@ from fuffies.ai import Reader
 from fuffies.documents import Shelf, pack, read, unpack
 from fuffies.sources import Failed, Found, Row, Statement
 from fuffies.sources import mail as mail_module
+from fuffies.sources.bichon import Bichon
 from fuffies.sources.folder import Folder, watch
 from fuffies.sources.mail import Mail, mailbox_name
 
@@ -631,6 +632,74 @@ def test_mail_pdf_only_from_named_senders(monkeypatch):
     assert box.commands[-3][-2:] == ("FROM", '"bank@example.com"')
     with pytest.raises(Failed, match="sender"):
         check_mail(box, {}, monkeypatch, senders='x" OR ALL')
+
+
+class Archive:
+    """A Bichon server with these mails: {id: (sender, raw)}."""
+
+    def __init__(self, mails):
+        self.mails, self.opened = mails, []
+
+    def __call__(self, request):
+        if request.headers["Authorization"] != "Bearer t":
+            return httpx.Response(401)
+        path = request.url.path
+        if request.method == "GET":  # nothing but reading
+            number = path.removeprefix("/api/v1/download-message/7/")
+            self.opened.append(number)
+            return httpx.Response(200, content=self.mails[number][1])
+        assert path == "/api/v1/search-messages"
+        asked = json.loads(request.content)
+        start = (asked["page"] - 1) * asked["page_size"]
+        items = [{"id": n, "account_id": 7, "from": sender, "date": i, "size": len(raw)}
+                 for i, (n, (sender, raw)) in enumerate(self.mails.items())]
+        return httpx.Response(200, json={"items": items[start:start + asked["page_size"]], "total_items": len(items)})
+
+
+def check_archive(archive, memory, monkeypatch, **config):
+    monkeypatch.setattr(Bichon, "transport", httpx.MockTransport(archive))
+    memory = json.loads(json.dumps(memory))
+    source = Bichon({"url": "https://mail.example.com/", "token": "t", "senders": "bank@example.com", **config}, memory)
+    return source.fetch(date(2026, 1, 1)), memory
+
+
+def test_bichon(monkeypatch):
+    other = message("b.xml", CAMT.encode(), sender="someone@example.org")
+    archive = Archive({"a": ("bank@example.com", message("a.xml", CAMT.encode())),
+                       **{f"x{n}": ("someone@example.org", other) for n in range(120)},
+                       "c": ("Bank@example.com", message("run.exe", b"MZ"))})
+    found, memory = check_archive(archive, {}, monkeypatch)
+    assert [s.key for s in found.statements] == [IBAN] and archive.opened == ["a", "c"]  # never somebody else's
+
+    # Once is enough, also when old mail arrives in the archive later.
+    archive.mails = {"old": ("bank@example.com", message("run.exe", b"MZ")), **archive.mails}
+    found, memory = check_archive(archive, memory, monkeypatch)
+    assert len(found.statements) == 1 and archive.opened == ["a", "c", "old"]
+
+    with pytest.raises(Failed, match="token"):
+        check_archive(archive, {}, monkeypatch, token="x")
+    for config in ({"senders": " , "}, {"url": "mail.example.com"}):
+        with pytest.raises(Failed):
+            check_archive(archive, {}, monkeypatch, **config)
+
+
+def test_a_month_without_bookings_is_no_problem(tmp_path):
+    box = io.BytesIO()
+    with zipfile.ZipFile(box, "w") as archive:
+        archive.writestr("a.csv", '"Date","Amount","Account","Name","Description"\n')
+    with pytest.raises(Failed, match="no bookings"):  # somebody who adds it by hand is told
+        read("a.zip", box.getvalue())
+    put(tmp_path / "a.zip", box.getvalue())
+    found, _ = look(tmp_path, {})
+    assert found.statements == [] and found.note == ""
+
+
+def test_bichon_waits_when_the_ai_is_away(monkeypatch):
+    archive = Archive({"a": ("bank@example.com", message("a.pdf", pdf(LINES)))})
+    found, memory = check_archive(archive, {}, monkeypatch, reader=Model(503).reader())
+    assert found.note.startswith("The rest waits") and memory["done"] == []
+    found, memory = check_archive(archive, memory, monkeypatch, reader=Model(said()).reader())
+    assert len(found.statements) == 1 and memory["done"] == ["a"]
 
 
 def test_mailbox_names():

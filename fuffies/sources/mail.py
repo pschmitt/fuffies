@@ -35,6 +35,49 @@ def mailbox_name(name):
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def senders(config):
+    """The addresses, or parts of them, the user wants files from."""
+    out = [s.strip() for s in (config.get("senders") or "").split(",") if s.strip()]
+    if any(re.search(r'["\\\r\n]|[^\x20-\x7e]', s) for s in out):
+        raise Failed("A sender's address cannot be right.")
+    return out
+
+
+def read_files(raw, shelf, ai):
+    """Reads the files attached to one mail; returns [(name, problem)]."""
+    problems, count = [], 0
+    for part in email.message_from_bytes(raw, policy=email.policy.default).walk():
+        name = Path(str(part.get_filename() or "").replace("\\", "/")).name
+        if part.is_multipart() or Path(name).suffix.lower() not in KINDS:
+            continue
+        try:
+            content = part.get_payload(decode=True) or b""
+        except (ValueError, LookupError):
+            continue
+        count += 1
+        if count > FILES:
+            problems.append((name, "the email has too many files"))
+            break
+        digest = shelf.digest(content)
+        if content and not shelf.has(digest, ai):
+            problem = shelf.add(digest, name, content, ai)
+            if problem:
+                problems.append((name[:60], problem))
+    return problems
+
+
+def note_of(problems, away, late):
+    note = []
+    if problems:
+        more = f", and {len(problems) - 1} more" if len(problems) > 1 else ""
+        note.append(f"{problems[0][0]} could not be read: {problems[0][1]}{more}.")
+    if away:
+        note.append(f"The rest waits: {away}.")
+    elif late:
+        note.append(f"{late} email{'s follow' if late > 1 else ' follows'} in the next run.")
+    return " ".join(note)
+
+
 class Mail(Source):
     kind = "mail"
     title = "Email (IMAP)"
@@ -100,21 +143,10 @@ class Mail(Source):
                 away = str(error)
                 break
             self.memory["last"] = number
-        note = []
-        if problems:
-            more = f", and {len(problems) - 1} more" if len(problems) > 1 else ""
-            note.append(f"{problems[0][0]} could not be read: {problems[0][1]}{more}.")
-        if away:
-            note.append(f"The rest waits: {away}.")
-        elif late:
-            note.append(f"{late} emails follow in the next run.")
-        return Found(statements=shelf.statements(), note=" ".join(note))
+        return Found(statements=shelf.statements(), note=note_of(problems, away, late))
 
     def _senders(self):
-        senders = [s.strip() for s in (self.config.get("senders") or "").split(",") if s.strip()]
-        if any(re.search(r'["\\\r\n]|[^\x20-\x7e]', s) for s in senders):
-            raise Failed("A sender's address cannot be right.")
-        return senders
+        return senders(self.config)
 
     def _search(self, client, since):
         last, found = self.memory.get("last", 0), set()
@@ -140,23 +172,5 @@ class Mail(Source):
         raw = next((d[1] for d in data if isinstance(d, tuple)), None)
         if state != "OK" or raw is None:
             return []
-        problems, count = [], 0
         ai = ai if self._senders() else None  # anybody can send an email, not everything may go to an AI
-        for part in email.message_from_bytes(raw, policy=email.policy.default).walk():
-            name = Path(str(part.get_filename() or "").replace("\\", "/")).name
-            if part.is_multipart() or Path(name).suffix.lower() not in KINDS:
-                continue
-            try:
-                content = part.get_payload(decode=True) or b""
-            except (ValueError, LookupError):
-                continue
-            count += 1
-            if count > FILES:
-                problems.append((name, "the email has too many files"))
-                break
-            digest = shelf.digest(content)
-            if content and not shelf.has(digest, ai):
-                problem = shelf.add(digest, name, content, ai)
-                if problem:
-                    problems.append((name[:60], problem))
-        return problems
+        return read_files(raw, shelf, ai)

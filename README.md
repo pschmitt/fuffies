@@ -36,8 +36,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   what an extra repayment, another rate or another bank would save. See
   [Loans](docs/loans.md).
 - **Data comes in by itself**: bank accounts over FinTS, Enable Banking or Home
-  Assistant, watched folders, email attachments, Bitcoin and Monero wallets. See
-  [Sources and files](docs/sources.md).
+  Assistant, watched folders, email attachments (IMAP or a Bichon archive),
+  Bitcoin and Monero wallets. See [Sources and files](docs/sources.md).
 - **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
   without counting anything twice. A PDF counts only if its bookings add up to
   its balances; an AI of your choice can help with scans.

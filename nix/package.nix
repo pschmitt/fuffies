@@ -12,6 +12,7 @@ let
       beancount
       cryptography
       fints
+      fonttools
       httpx
       pillow
       pyjwt
