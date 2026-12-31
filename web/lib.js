@@ -46,6 +46,21 @@ export const signed = (value) => plus.format(value);
 export const compact = (value) => short.format(value);
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
 
+// 1.234,56 and 1,234.56, and a single separator before three digits means thousands.
+const GROUPED = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,](\d{1,2}))?$/;
+const PLAIN = /^\d*(?:[.,](\d{0,2}))?$/;
+/** The number in what somebody typed as an amount, NaN if it can't be one. */
+export function amountOf(text) {
+  const bare = text.replace(/[\s€'’]|eur/gi, '');
+  const found = GROUPED.exec(bare); const part = (found ? found[2] : PLAIN.exec(bare)?.[1]) ?? '';
+  if (!/\d/.test(bare) || !(found || PLAIN.test(bare))) return NaN;
+  return Number(`${(part ? bare.slice(0, -part.length) : bare).replace(/\D/g, '') || 0}.${part || 0}`);
+}
+/** A rate: here a single separator is always the decimal one. */
+export const rateOf = (text) => (/^\s*\d+([.,]\d*)?\s*%?\s*$/.test(text) ? parseFloat(text.replace(',', '.')) : NaN);
+const typed = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 6 });
+export const asTyped = (value) => (value === null || value === undefined || value === '' ? '' : typed.format(value));
+
 const at = (iso) => new Date(`${iso.length === 7 ? `${iso}-01` : iso}T12:00:00`);
 const format = (options) => { const f = new Intl.DateTimeFormat('en-GB', options); return (iso) => f.format(at(iso)); };
 export const monthName = format({ month: 'long', year: 'numeric' });

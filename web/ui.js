@@ -1,7 +1,7 @@
 // What every screen uses: messages, sheets, fields and rows.
 import { icons } from './art.js';
 import { icon } from './icon.js';
-import { Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
+import { amountOf, asTyped, Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
 import { afterwards } from './motion.js';
 
 /** Filled in by app.js: go(address, replace), door(failed), refresh(booking, many), route(), openBooking(id). */
@@ -26,18 +26,68 @@ export async function attempt(work, done) {
   try { await work(); if (done) toast(done); return true; } catch (error) { problem(error); return false; }
 }
 
+/** A second tap while the first is still at work does nothing. */
+export function once(run) {
+  let busy = false;
+  return async (...given) => {
+    if (busy) return undefined;
+    busy = true;
+    try { return await run(...given); } finally { busy = false; }
+  };
+}
+
+// Every open sheet has an entry in the history, so that Back closes it and stays on the page.
+let sheets = 0; let skip = 0;
+const topSheet = () => [...document.querySelectorAll('dialog[open]')].at(-1);
+
+/** True if Back only closed a sheet. */
+export function backClosed() {
+  if (skip) { skip -= 1; return true; }
+  const open = topSheet();
+  open?.close();
+  return Boolean(open);
+}
+
 export function sheet(title, ...children) {
+  sheets += 1; const mine = sheets;
+  const outside = ({ target, clientX: x, clientY: y }) => {
+    const box = dialog.getBoundingClientRect();
+    return target === dialog && (x < box.left || x > box.right || y < box.top || y > box.bottom);
+  };
+  let pressed = false; // text dragged out of a field is no wish to close
   const close = h('button', { class: 'icon', 'aria-label': 'Close', art: icons.close, onclick: () => dialog.close() });
-  const dialog = h('dialog', { 'aria-label': title, onclick: (event) => event.target === dialog && dialog.close() },
+  const dialog = h('dialog', { 'aria-label': title, onpointerdown: (event) => { pressed = outside(event); }, onclick: (event) => pressed && outside(event) && dialog.close() },
     h('div', { class: 'sheet-top' }, h('h2', null, title), close), ...children);
-  dialog.addEventListener('close', () => afterwards(() => dialog.remove()));
+  dialog.addEventListener('close', () => {
+    const said = dialog.querySelector('.toast');
+    if (said) (topSheet() || document.body).append(said);
+    if (history.state?.sheet === mine) { skip += 1; history.back(); }
+    afterwards(() => dialog.remove());
+  });
+  history[history.state?.sheet && !topSheet() ? 'replaceState' : 'pushState']({ sheet: mine }, '');
   document.body.append(dialog);
   dialog.showModal();
   return dialog;
 }
 
+/** A field for a figure, written as people write it. `figure()` is its number, null when it is empty. */
+export function figureField({ value, read = amountOf, min = 0, max = Infinity, oninput, ...more }) {
+  const input = h('input', { inputmode: 'decimal', autocomplete: 'off', ...more, value: asTyped(value) });
+  input.figure = () => (input.value.trim() ? read(input.value) : null);
+  input.look = () => {
+    const now = input.figure();
+    input.setCustomValidity(now === null ? '' : Number.isNaN(now) ? 'This is no number. Write it like 1200 or 1200.50.'
+      : now < min ? `At least ${asTyped(min)}.` : now > max ? `At most ${asTyped(max)}.` : '');
+  };
+  input.addEventListener('input', () => { input.look(); oninput?.(); });
+  input.look();
+  return input;
+}
+
 export const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint && h('span', { class: 'small quiet' }, hint));
 export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value]) => h('div', null, h('dt', null, name), h('dd', null, euros(value)))));
+/** The figure of a screen, small enough for its digits to fit. */
+export const big = (value, more = '') => { const text = euros(value); return h('strong', { class: `wide ${more}`, '--n': text.length }, text); };
 export const head = (title, ...more) => h('header', null, h('h2', null, title), ...more);
 
 export const KINDS = {
@@ -47,11 +97,13 @@ export const KINDS = {
 export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
   const what = b.categoryName && !open ? b.categoryName : KINDS[b.kind];
-  return h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
+  const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
     icon(b.payee, b.icon),
     h('span', { class: 'who' }, b.payee),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Pick a category') : what, withDay && `, ${dayShort(b.date)}`, b.shared && ', shared', b.pending && ', not final yet'));
+  node.says = JSON.stringify(b);
+  return node;
 }
 
 /** Draws a chart in the width its box has, as soon as it has one. */

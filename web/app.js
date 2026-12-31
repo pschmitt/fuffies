@@ -1,7 +1,7 @@
 import { icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
-  Away, BASE, here, inside,
+  Away, BASE, here, inside, SignedOut,
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
@@ -14,7 +14,7 @@ import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
 import { sourcesView, takeShared } from './sources.js';
-import { app, draw, KINDS, problem, row, sheet, toast } from './ui.js';
+import { app, backClosed, draw, KINDS, once, problem, row, sheet, toast } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
 
 const root = document.getElementById('app');
@@ -36,8 +36,15 @@ function frame() {
       tabs,
       h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
-      h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: () => openSettings(names) })),
+      h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
     note, main);
+  mind();
+}
+
+/** Marks the tab the address belongs to. */
+function mind() {
+  const tab = inside(here().startsWith('/loans/') ? '/plan' : here());
+  tabs.childNodes.forEach((a) => { if (a.pathname === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 function door(failed) {
@@ -51,7 +58,8 @@ function door(failed) {
 }
 
 function go(address, replace) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', inside(address));
+  // The entry of a sheet that closes with this step is of no more use.
+  history[replace || history.state?.sheet ? 'replaceState' : 'pushState'](null, '', inside(address));
   route();
 }
 document.addEventListener('click', (event) => {
@@ -92,7 +100,9 @@ async function connect() {
 async function attention() {
   try {
     const { count: open } = await call('/sources/attention');
-    document.querySelector('.bar [href$="/sources"]')?.classList.toggle('dot', open > 0);
+    const button = document.querySelector('.bar [href$="/sources"]'); if (!button) return;
+    const name = `Where bookings come from${open ? `, ${count(open, 'thing needs', 'things need')} you` : ''}`;
+    button.classList.toggle('dot', open > 0); button.title = name; button.setAttribute('aria-label', name);
   } catch { /* the page itself says what is wrong */ }
 }
 
@@ -156,6 +166,7 @@ async function showBookings(params, mine) {
   const trend = h('div', { class: 'draw' });
   const end = h('div');
   let next = 0; let busy = false; let day = null; let group = null; let control = new AbortController();
+  const titles = {}; // of the account and the contact the list is narrowed to
 
   const more = async (fresh) => {
     if (busy && !fresh) return;
@@ -168,29 +179,77 @@ async function showBookings(params, mine) {
       const data = await call(`/bookings?${query}`, { signal });
       if (mine !== visit) return;
       if (fresh) { list.replaceChildren(); day = null; }
-      for (const b of data.bookings) {
-        if (b.date !== day) { day = b.date; group = h('section', { class: 'group' }, h('h2', { class: 'day' }, dayName(day))); list.append(group); }
-        group.append(row(b));
-      }
+      if (fresh && params.get('contact') && data.bookings.length) { titles.contact = data.bookings[0].payee; chips(); }
+      add(data.bookings);
       next = data.next;
-      const narrow = [...params.keys()].some((key) => key !== 'scope');
-      total.replaceChildren(...(data.total ? [`${count(data.total, 'booking')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
-        h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Save as CSV')] : []));
-      if (!data.total) {
-        list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'Everything has a category.'
-          : narrow || params.has('scope') ? 'No booking matches this. Try fewer words or another filter.'
-            : ['No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.']));
-      }
+      tell(data);
       busy = false;
       if (next !== null && end.getBoundingClientRect().top < innerHeight + 800) more();
     } catch (error) {
-      if (error.name !== 'AbortError') { busy = false; problem(error); }
+      if (error.name === 'AbortError') return;
+      busy = false;
+      if (list.firstChild || error instanceof SignedOut) problem(error);
+      else list.append(h('div', { class: 'empty', role: 'alert' }, h('p', null, error.message), h('button', { class: 'go', onclick: () => { list.replaceChildren(); more(true); } }, 'Try again')));
+    }
+  };
+  const add = (bookings) => {
+    for (const b of bookings) {
+      if (b.date !== day) { day = b.date; group = h('section', { class: 'group' }, h('h2', { class: 'day' }, dayName(day))); list.append(group); }
+      group.append(row(b));
+    }
+  };
+  const tell = (data) => {
+    const narrow = [...params.keys()].some((key) => key !== 'scope');
+    total.replaceChildren(...(data.total ? [`${count(data.total, 'booking')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
+      h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Save as CSV')] : []));
+    if (!data.total) {
+      list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'Everything has a category.'
+        : narrow || params.has('scope') ? 'No booking matches this. Try fewer words or another filter.'
+          : ['No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.']));
     }
   };
 
+  /** After a change: every row that is there says what is true now, and stays where it is. */
+  app.sync = async (changed) => {
+    if (mine !== visit) return;
+    control.abort(); control = new AbortController(); busy = true;
+    const swap = (node, b) => { const now = row(b); const held = node === document.activeElement; node.replaceWith(now); if (held) now.focus({ preventScroll: true }); mark(b.id); };
+    list.querySelectorAll('.row').forEach((node) => node.dataset.id === changed.id && swap(node, changed));
+    const { signal } = control; const nodes = new Map([...list.querySelectorAll('.row')].map((node) => [node.dataset.id, node]));
+    try {
+      const found = []; let data; const wanted = Math.max(nodes.size, 60);
+      do {
+        const query = new URLSearchParams(params); query.set('offset', found.length); query.set('limit', Math.min(wanted - found.length, 500));
+        data = await call(`/bookings?${query}`, { signal });
+        found.push(...data.bookings);
+      } while (data.next !== null && found.length < wanted);
+      if (mine !== visit) return;
+      const fresh = found.filter((b) => !nodes.has(b.id));
+      if (fresh.length && found.slice(-fresh.length).some((b) => nodes.has(b.id))) {
+        list.replaceChildren(); day = null; add(found); // some came back in between
+      } else {
+        const now = new Map(found.map((b) => [b.id, b])); if (!now.has(changed.id)) now.set(changed.id, changed);
+        nodes.forEach((node, id) => {
+          if (!now.has(id)) node.remove();
+          else if (node.says !== JSON.stringify(now.get(id))) swap(node, now.get(id));
+        });
+        list.querySelectorAll('.group').forEach((one) => one.querySelector('.row') || one === group || one.remove());
+        add(fresh);
+      }
+      next = data.next; tell(data);
+    } catch (error) { if (error.name !== 'AbortError') problem(error); } finally { if (signal === control.signal) busy = false; }
+  };
+
+  // A filter is a step that Back undoes. Words are not, and Safari allows only so many addresses while somebody types.
+  let late;
+  const address = (step) => {
+    clearTimeout(late); late = undefined;
+    if (mine === visit) history[step ? 'pushState' : 'replaceState'](step ? null : history.state, '', inside(`/bookings${params.size ? `?${params}` : ''}`));
+  };
   const change = (key, value) => {
+    if (late) address();
     if (value) params.set(key, value); else params.delete(key);
-    history.replaceState(null, '', inside(`/bookings${params.size ? `?${params}` : ''}`));
+    if (key === 'q') late = setTimeout(address, 400); else address(true);
     chips();
     drawTrend();
     more(true);
@@ -210,23 +269,27 @@ async function showBookings(params, mine) {
   const chips = () => {
     const category = params.get('category'); const month = params.get('month'); const account = params.get('account');
     const names = [...categories.expense, ...categories.income];
+    const held = bar.contains(document.activeElement) && document.activeElement.textContent;
     bar.replaceChildren(...[
       month && chip(monthName(month), true, () => change('month')),
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
-      account && chip('One account', true, () => change('account')),
-      params.get('contact') && chip('One contact', true, () => change('contact')),
+      account && chip(titles.account || 'One account', true, () => change('account')),
+      params.get('contact') && chip(titles.contact || 'One contact', true, () => change('contact')),
       chip('No category', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),
       chip('Only mine', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
       chip('Only shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
     ].filter(Boolean));
+    if (held) ([...bar.children].find((one) => one.textContent === held) || bar.firstChild).focus();
   };
   chips();
+  if (params.get('account')) call('/accounts').then((all) => { titles.account = all.find((a) => a.id === params.get('account'))?.title; if (mine === visit) chips(); }).catch(() => {});
   let timer;
   main.replaceChildren(
     h('h1', { class: 'hidden' }, 'Bookings'),
     h('div', { class: 'find' }, h('span', { art: icons.search }), h('input', {
-      type: 'search', placeholder: 'Shop, person or amount', 'aria-label': 'Search bookings', autocomplete: 'off', value: params.get('q') || '',
-      oninput: (event) => { const { value } = event.target; clearTimeout(timer); timer = setTimeout(() => change('q', value.trim()), 90); },
+      type: 'search', placeholder: 'Shop, amount, category or month', 'aria-label': 'Search bookings', autocomplete: 'off', value: params.get('q') || '',
+      oninput: (event) => { const { value } = event.target; clearTimeout(timer); timer = setTimeout(() => mine === visit && change('q', value.trim()), 90); },
+      onblur: () => late && address(),
     })),
     bar, trend, total, list, end);
   drawTrend();
@@ -234,18 +297,20 @@ async function showBookings(params, mine) {
   await more(true);
 }
 
-async function openBooking(id) {
+const openBooking = once(async (id) => {
+  const from = [...document.querySelectorAll('.row')].filter((node) => node.dataset.id === id);
+  from.forEach((node) => node.setAttribute('aria-busy', 'true'));
   let b;
   try {
     [b, categories] = await Promise.all([call(`/bookings/${encodeURIComponent(id)}`), names()]);
-  } catch (error) { problem(error); return; }
+  } catch (error) { problem(error); return; } finally { from.forEach((node) => node.removeAttribute('aria-busy')); }
   const editable = b.category !== null && (b.kind === 'expense' || b.kind === 'income');
   const always = h('input', { type: 'checkbox', checked: b.samePayee > 1 });
   const save = async (body, undo) => {
     try {
       const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
       toast(undo ? `${now.categoryName}${body.always ? `, for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
-      await refresh(now, body.always || !undo);
+      await refresh(now);
     } catch (error) { problem(error); }
   };
   const pick = (c) => h('button', {
@@ -270,24 +335,37 @@ async function openBooking(id) {
       b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Probably'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Probable category' }, b.guesses.map(pick))],
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
   dialog.querySelector('.sheet-top').prepend(icon(b.payee, b.icon, 'big'));
-}
+});
 
-/** After a change: swap the one row, or load again when others changed too. */
-async function refresh(b, many) {
-  if (here() === '/bookings' && !many) {
-    document.querySelectorAll('.row').forEach((node) => node.dataset.id === b.id && node.replaceWith(row(b)));
-    mark(b.id);
-    return;
-  }
+/** After a change: the list keeps its place, any other screen loads again. */
+async function refresh(b) {
   const position = scrollY;
-  await route();
-  scrollTo(0, position);
-  mark(b.id);
+  const done = here() === '/bookings' && app.sync ? app.sync(b) : route().then(() => { scrollTo(0, position); mark(b.id); });
+  if (!document.querySelector('dialog[open]') && [document.body, null].includes(document.activeElement)) {
+    [...document.querySelectorAll('.row')].find((node) => node.dataset.id === b.id)?.focus({ preventScroll: true });
+  }
+  await done;
 }
 
 // --- start -----------------------------------------------------------------
 
-function paint(draw) { frame(); draw(); arrive(main); redraw = draw; }
+/** Draws a screen. What had the focus gets it back, if it is still there. */
+function paint(draw) {
+  frame();
+  const held = main.contains(document.activeElement) ? document.activeElement : null;
+  const same = (node) => ['id', 'data-id', 'aria-label', 'href'].some((name) => held.hasAttribute(name) && node.getAttribute(name) === held.getAttribute(name));
+  draw(); arrive(main); redraw = draw;
+  if (held && !held.isConnected) [...main.querySelectorAll('a, button, input, select')].find(same)?.focus({ preventScroll: true });
+}
+
+/** Instead of a screen that could not be fetched. */
+function missing(error) {
+  frame();
+  main.replaceChildren(h('div', { class: 'empty', role: 'alert' },
+    h('p', null, error instanceof Away || error instanceof TypeError ? 'No connection, and this page is not in the copy on this device.' : error.message),
+    h('button', { class: 'go', onclick: route }, 'Try again')));
+}
+let onScreen = null; // the address whose screen is drawn
 let redraw = null;
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; requestAnimationFrame(() => redraw?.()); } });
@@ -297,20 +375,29 @@ async function route() {
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }
-  const tab = inside(here().startsWith('/loans/') ? '/plan' : here());
+  const before = main.firstChild; const address = location.pathname + location.search;
+  if (here() !== '/bookings') app.sync = null;
+  const slow = setTimeout(() => { if (mine === visit) { frame(); main.setAttribute('aria-busy', 'true'); } }, 200);
   const view = { '/': showMonth, '/bookings': showBookings, '/plan': showPlan, '/wealth': showWealth, '/sources': showSources, '/contacts': showContacts, '/connect': connect }[here()] || (/^\/loans\/\d+$/.test(here()) ? showLoan : showMonth);
   try {
     if (view === showBookings) { frame(); arrive(main); }
     const task = view(params, mine);
-    tabs.childNodes.forEach((a) => { if (a.pathname === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    mind();
     await task;
-  } catch (error) { problem(error); }
-  tabs.childNodes.forEach((a) => { if (a.pathname === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (mine === visit) onScreen = location.pathname + location.search;
+  } catch (error) {
+    if (mine !== visit) return;
+    if (main.firstChild !== before || onScreen === address || error instanceof SignedOut || error.name === 'AbortError') problem(error);
+    else { onScreen = null; missing(error); }
+  } finally {
+    clearTimeout(slow);
+    if (mine === visit) { main.removeAttribute('aria-busy'); mind(); }
+  }
 }
 
-Object.assign(app, { go, door, refresh, route, openBooking, portrait });
+Object.assign(app, { go, door, refresh, route, openBooking, portrait, attention });
 look();
-addEventListener('popstate', route);
+addEventListener('popstate', () => { if (!backClosed()) route(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources', '/contacts'].includes(here()) && !here().startsWith('/loans/') && !document.querySelector('dialog[open]')) route(); });
 start();
 route().then(attention).then(portrait);

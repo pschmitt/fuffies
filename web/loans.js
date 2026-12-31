@@ -1,8 +1,8 @@
 // Loans: the part on the Plan page, a page for each loan, and what a change would bring.
 import { key, steps, tip } from './charts.js';
-import { Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, s } from './lib.js';
+import { asTyped, Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, rateOf, s } from './lib.js';
 import { Schedule, whatIf } from './loan.js';
-import { app, attempt, draw, field, head, problem, sheet } from './ui.js';
+import { app, attempt, big, draw, field, figureField, head, problem, sheet } from './ui.js';
 
 const percent = (value) => `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} %`;
 const share = (value) => `${Math.floor(value * 100)} %`;
@@ -14,13 +14,15 @@ const EVERY = { once: 'Once', month: 'Every month', year: 'Every year' };
 
 let serial = 0;
 const input = (props) => { serial += 1; return h('input', { id: `loan-${serial}`, ...props }); };
-const money = (value, props) => input({ type: 'number', inputmode: 'decimal', min: 0, step: 'any', value: value ?? '', ...props });
+const money = (value, props) => { serial += 1; return figureField({ id: `loan-${serial}`, value, ...props }); };
+const rateField = (value, props) => money(value, { read: rateOf, max: 50, ...props });
 const day = (value, props) => input({ type: 'date', value: value ?? '', ...props });
 const choice = (options, chosen, props) => {
   serial += 1;
   return h('select', { id: `loan-${serial}`, ...props }, Object.entries(options).map(([value, name]) => h('option', { value, selected: value === String(chosen) }, name)));
 };
-const amount = (node) => (node.value === '' ? null : Number(node.value));
+/** What a field says, null as long as that is nothing or no possible figure. */
+const amount = (node) => (node.validity.customError ? null : node.figure());
 
 /** The charge for repaying early: none, the French maximum, or an amount. */
 function chargeField(chosen, change) {
@@ -198,7 +200,7 @@ function openExtra(loan, index) {
 
 function openRate(loan, index) {
   const old = loan.terms.rates[index] || { keep: 'end', assumed: true };
-  const from = day(old.from, { required: true }); const rate = money(old.rate, { required: true, max: 50 }); const keep = choice(KEEP, old.keep); const euro = money(old.payment);
+  const from = day(old.from, { required: true }); const rate = rateField(old.rate, { required: true }); const keep = choice(KEEP, old.keep); const euro = money(old.payment);
   const assumed = h('input', { type: 'checkbox', checked: old.assumed });
   openEntry(loan, 'rates', 'New rate', [field('From', from, 'The day the fixed rate ends.'), field('Rate in % a year', rate), field('What changes', keep), field('Instalment, if you know it', euro, 'Interest and principal, without insurance.'),
     h('label', { class: 'switch' }, assumed, 'This is my guess, not agreed yet')],
@@ -245,8 +247,8 @@ function whatIfPart(loan) {
   const form = h('div'); const tabs = h('div', { class: 'pick', role: 'group', 'aria-label': 'What to try' });
   let kind = 'extra'; let read;
   const slider = (node, top, step) => {
-    const range = h('input', { type: 'range', min: 0, max: top, step, value: node.value, 'aria-label': 'The same as a slider', oninput: () => { node.value = range.value; run(); } });
-    node.addEventListener('input', () => { range.value = node.value; });
+    const range = h('input', { type: 'range', min: 0, max: top, step, value: amount(node) ?? 0, 'aria-label': 'The same as a slider', oninput: () => { node.value = asTyped(Number(range.value)); node.look(); run(); } });
+    node.addEventListener('input', () => { range.value = amount(node) ?? 0; });
     return range;
   };
   const run = () => {
@@ -277,14 +279,14 @@ function whatIfPart(loan) {
     },
     rate() {
       const known = [...terms.rates].sort((a, b) => (a.from < b.from ? -1 : 1)).find((r) => r.from > loan.today);
-      const rate = money(known?.rate ?? terms.rate, { oninput: run }); const from = day(known?.from ?? later, { min: loan.today, oninput: run }); const keep = choice(KEEP, known?.keep ?? 'end', { onchange: run });
+      const rate = rateField(known?.rate ?? terms.rate, { oninput: run }); const from = day(known?.from ?? later, { min: loan.today, oninput: run }); const keep = choice(KEEP, known?.keep ?? 'end', { onchange: run });
       read = () => (amount(rate) !== null && from.value ? { kind, rate: { from: from.value, rate: amount(rate), keep: keep.value, payment: null, assumed: true } } : null);
       return [field('Rate in % a year', rate), slider(rate, 8, 0.05), h('div', { class: 'two' }, field('From', from), field('What changes', keep))];
     },
     refinance() {
-      const rate = money(terms.rate, { oninput: run }); const when = day(loan.fixedUntil ?? later, { min: loan.today, oninput: run }); const costs = money(0, { oninput: run }); const charge = chargeField(null, run);
+      const rate = rateField(terms.rate, { oninput: run }); const when = day(loan.fixedUntil ?? later, { min: loan.today, oninput: run }); const costs = money(0, { oninput: run }); const charge = chargeField(null, run);
       const left = () => new Schedule(terms).rows.filter((r) => r.day > when.value).length || 1;
-      const months = money(left(), { min: 1, max: 600, step: 1, inputmode: 'numeric', oninput: run });
+      const months = money(left(), { min: 1, max: 600, inputmode: 'numeric', oninput: run });
       when.addEventListener('change', () => { months.value = left(); run(); });
       read = () => (amount(rate) !== null && when.value && Number.isInteger(amount(months)) && amount(months) > 0 ? { kind, day: when.value, rate: amount(rate), months: amount(months), payment: null, costs: amount(costs) || 0, charge: charge.get(), insurance: null } : null);
       return [field('New rate in % a year', rate), slider(rate, 8, 0.05), h('div', { class: 'two' }, field('Switch on', when), field('New term in months', months)), field('Costs of the switch, in euros', costs, 'Notary, guarantee, fees of the new bank.'), charge.node];
@@ -313,7 +315,7 @@ export function loanView(loan) {
     h('div', { class: 'page-top' }, h('div', null, h('a', { class: 'more back', href: '/plan' }, 'Back to the plan'), h('h1', { class: 'title' }, terms.name), h('p', { class: 'quiet' }, [terms.lender, percent(terms.rate)].filter(Boolean).join(', '))),
       h('button', { class: 'more', onclick: () => openTerms(terms, loan.id) }, 'Change the terms')),
     h('section', null,
-      h('p', { class: 'left' }, h('strong', { class: 'wide' }, euros(loan.debt)), h('span', null, loan.next ? `left of ${euros(terms.amount)}, ${share(loan.share)} paid back` : 'left. This loan is paid back.')),
+      h('p', { class: 'left' }, big(loan.debt), h('span', null, loan.next ? `left of ${euros(terms.amount)}, ${share(loan.share)} paid back` : 'left. This loan is paid back.')),
       h('div', { class: 'track tall', role: 'img', 'aria-label': `${share(loan.share)} paid back` }, h('b', { class: 'kept', '--w': `${loan.share * 100}%` })),
       h('dl', { class: 'facts loan' }, [
         loan.next && ['Next instalment', cents(loan.next.payment), [dayFull(loan.next.date), paidBy].filter(Boolean).join(', ')],
@@ -336,13 +338,13 @@ export async function openTerms(old = {}, id = null) {
   try { [accounts, categories] = await Promise.all([call('/accounts'), call('/categories')]); } catch (error) { problem(error); return; }
   const m = old.match || {}; const text = (value, props) => input({ value: value ?? '', maxlength: 80, ...props });
   const name = text(old.name, { required: true, placeholder: 'Flat' }); const lender = text(old.lender);
-  const euro = money(old.amount, { required: true, min: 1 }); const rate = money(old.rate, { required: true, max: 50 }); const first = day(old.first, { required: true });
-  const months = money(old.months, { min: 1, max: 1200, step: 1, inputmode: 'numeric' }); const payment = money(old.payment, { min: 0.01 });
+  const euro = money(old.amount, { required: true, min: 1 }); const rate = rateField(old.rate, { required: true }); const first = day(old.first, { required: true });
+  const months = money(old.months, { min: 1, max: 1200, inputmode: 'numeric' }); const payment = money(old.payment, { min: 0.01 });
   const by = choice({ months: 'Term in months', payment: 'Instalment a month' }, old.payment ? 'payment' : 'months', { onchange: () => swap() });
   const byMonths = field('Term in months', months, '20 years are 240 months.'); const byPayment = field('Instalment in euros', payment, 'Interest and principal, without insurance and fees.');
   const swap = () => { byMonths.hidden = by.value !== 'months'; byPayment.hidden = by.value === 'months'; months.required = !byMonths.hidden; payment.required = !byPayment.hidden; };
   swap();
-  const paidOut = day(old.paidOut); const days = choice({ 365: 'Real days, a year has 365 (France)', 360: 'Every month 30 days, a year 360 (Germany)' }, old.days || '365'); const only = money(old.interestOnly || 0, { step: 1, inputmode: 'numeric' });
+  const paidOut = day(old.paidOut); const days = choice({ 365: 'Real days, a year has 365 (France)', 360: 'Every month 30 days, a year 360 (Germany)' }, old.days || '365'); const only = money(old.interestOnly || 0, { inputmode: 'numeric' });
   const insurance = money(old.insurance || 0); const apart = h('input', { type: 'checkbox', checked: old.insuranceApart }); const fees = money(old.fees || 0); const costs = money(old.costs || 0);
   const names = (list, chosen) => ({ '': 'Any', ...Object.fromEntries(list), ...(chosen && !list.some(([one]) => one === chosen) ? { [chosen]: chosen } : {}) });
   const category = choice(names(categories.expense.map((c) => [c.id, c.name]), m.category), m.category ?? '');

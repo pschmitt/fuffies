@@ -3,7 +3,7 @@ import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
 import { loansPart } from './loans.js';
-import { app, attempt, draw, field, fold, head, sheet } from './ui.js';
+import { app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast } from './ui.js';
 
 const EVERY = { month: 'every month', quarter: 'every three months', half: 'every six months', year: 'every year' };
 
@@ -16,20 +16,20 @@ function fixedCosts(fixed) {
   const costs = fixed.items.filter((r) => r.kind !== 'income');
   const income = fixed.items.filter((r) => r.kind === 'income');
   return h('section', null, head('Fixed costs'),
-    h('p', { class: 'left' }, h('strong', { class: 'wide mid' }, euros(fixed.perMonth)), h('span', null, 'a month, yearly ones included')),
+    h('p', { class: 'left' }, big(fixed.perMonth, 'mid'), h('span', null, 'a month, yearly ones included')),
     costs.length ? h('div', { class: 'lines' }, fold(costs.map(line), 10, ['smaller one', 'smaller ones'])) : h('p', { class: 'empty' }, 'Nothing repeats yet. Fuffies needs about three months of bookings.'),
     income.length > 0 && [h('h3', null, 'Regular income'), h('div', { class: 'lines' }, h('ul', null, income.map(line)))]);
 }
 
 async function openLimit(c) {
-  const amount = h('input', { id: 'limit', type: 'number', inputmode: 'numeric', min: 1, step: 5, placeholder: 'No limit', value: c.limit ?? '' });
+  const amount = figureField({ id: 'limit', min: 1, placeholder: 'No limit', value: c.limit });
   const chart = h('div', { class: 'draw' });
-  const save = async (limit) => {
+  const save = once(async (limit) => {
     if (await attempt(() => call(`/limits/${encodeURIComponent(c.id)}`, { method: 'PUT', body: { limit } }), limit ? `${c.name}: at most ${euros(limit)} a month.` : 'No limit any more.')) { dialog.close(); app.route(); }
-  };
+  });
   const dialog = sheet(c.name,
     h('p', { class: 'quiet' }, `${euros(c.spent)} this month, usually ${euros(c.usual)}.`), chart,
-    h('form', { onsubmit: (event) => { event.preventDefault(); save(Number(amount.value) || null); } },
+    h('form', { onsubmit: (event) => { event.preventDefault(); save(amount.figure() || null); } },
       field('Limit for a month, in euros', amount),
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'), c.limit && h('button', { type: 'button', class: 'plain', onclick: () => save(null) }, 'Remove the limit'),
         h('a', { class: 'plain', href: `/bookings?category=${encodeURIComponent(c.id)}`, onclick: () => dialog.close() }, 'See its bookings'))));
@@ -56,18 +56,23 @@ function limits(budgets) {
 
 function openGoal(accounts, goal = {}) {
   const name = h('input', { id: 'goal', required: true, maxlength: 80, placeholder: 'New bicycle', value: goal.name ?? '' });
-  const target = h('input', { id: 'target', type: 'number', inputmode: 'numeric', min: 1, step: 'any', required: true, value: goal.target ?? '' });
+  const target = figureField({ id: 'target', min: 1, required: true, value: goal.target });
   const due = h('input', { id: 'due', type: 'date', value: goal.due ?? '' });
   const account = h('select', { id: 'from' }, h('option', { value: '' }, 'All your cash'),
     accounts.filter((a) => !a.closed && !a.invested && a.balance).map((a) => h('option', { value: a.id, selected: a.id === goal.account }, a.title)));
-  const send = async (method, path, body, done) => { if (await attempt(() => call(path, { method, body }), done)) { dialog.close(); app.route(); } };
+  const send = once(async (method, path, body, done) => { if (await attempt(() => call(path, { method, body }), done)) { dialog.close(); app.route(); } });
+  const { id, saved, perMonth, ...before } = goal;
+  const remove = async () => {
+    await send('DELETE', `/goals/${id}`);
+    toast(`${goal.name} removed.`, { name: 'Undo', run: () => attempt(() => call('/goals', { method: 'POST', body: before }), 'It is back.').then(app.route) });
+  };
   const dialog = sheet(goal.id ? 'Goal' : 'New goal', h('form', {
     onsubmit: (event) => {
       event.preventDefault();
-      send(goal.id ? 'PUT' : 'POST', goal.id ? `/goals/${goal.id}` : '/goals', { name: name.value, target: Number(target.value), due: due.value || null, account: account.value || null }, 'Saved.');
+      send(goal.id ? 'PUT' : 'POST', goal.id ? `/goals/${goal.id}` : '/goals', { name: name.value, target: target.figure(), due: due.value || null, account: account.value || null }, 'Saved.');
     },
   }, field('What for', name), field('How much, in euros', target), field('By when', due, 'Leave it empty if it does not matter.'), field('Saved in', account),
-  h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'), goal.id && h('button', { type: 'button', class: 'plain', onclick: () => send('DELETE', `/goals/${goal.id}`, undefined, 'Goal removed.') }, 'Remove'))));
+  h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'), goal.id && h('button', { type: 'button', class: 'plain', onclick: remove }, 'Remove'))));
 }
 
 function goalList(goals, accounts) {

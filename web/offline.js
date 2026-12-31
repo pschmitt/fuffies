@@ -32,9 +32,23 @@ async function open() {
 /** A booking with the change that still waits. */
 const changed = (b) => { const w = waiting().find((one) => one.id === b.id); return w ? { ...b, category: w.category, categoryName: w.name, changed: 'choice', parts: undefined } : b; };
 
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+/** The same as `Views.means` on the server: a day, a month, a year, or the start of a word in the category. */
+function means(word, b, parts, titles) {
+  const [year, month, day] = b.date.split('-');
+  if (MONTHS.includes(word)) return Number(month) === MONTHS.indexOf(word) + 1;
+  if (/^\d/.test(word)) {
+    const short = `${Number(day)}.${Number(month)}.`; const long = `${day}.${month}.`;
+    return b.date === word || ([4, 7].includes(word.length) && b.date.startsWith(word)) || [short, short + year, long, long + year].includes(word);
+  }
+  return word.length > 2 && parts.some((id) => titles[id]?.some((part) => part.startsWith(word)));
+}
+
 function search(c, q) {
   const words = (q.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const [month, account, scope, kind, category, contact] = ['month', 'account', 'scope', 'kind', 'category', 'contact'].map((key) => q.get(key));
+  const titles = Object.fromEntries([...c.categories.expense, ...c.categories.income].map((one) => [one.id, one.name.toLowerCase().split(/\s+/)]));
   const found = c.bookings.map(changed).filter((b) => {
     const parts = b.parts || [b.category];
     if ((month && !b.date.startsWith(month)) || (scope && b.shared !== (scope === 'shared')) || (kind && b.kind !== kind)) return false;
@@ -44,7 +58,7 @@ function search(c, q) {
     if (category && !(category === 'SharedAccount' ? b.kind === 'shared' : parts.includes(category))) return false;
     const amount = Math.abs(b.amount).toFixed(2);
     const hay = words.length ? `${b.payee} ${b.bankName || ''} ${b.note} ${amount} ${amount.replace('.', ',')}`.toLowerCase() : '';
-    return words.every((word) => hay.includes(word));
+    return words.every((word) => hay.includes(word) || means(word, b, parts, titles));
   });
   const offset = Number(q.get('offset') || 0); const limit = Number(q.get('limit') || 60);
   const cents = found.reduce((sum, b) => sum + (b.kind === 'transfer' ? 0 : Math.round(b.amount * 100)), 0);

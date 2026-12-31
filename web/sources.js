@@ -1,5 +1,5 @@
 // Where the bookings come from: bank connections, wallets, folders and files.
-import { BASE, call, cents, count, dayShort, h, number } from './lib.js';
+import { Away, BASE, call, cents, count, dayShort, h, number } from './lib.js';
 import { app, attempt, field, head, problem, sheet, toast } from './ui.js';
 
 const ago = (seconds) => {
@@ -153,12 +153,20 @@ export async function sourcesView(main, current) {
     clearTimeout(timer);
     if (!current()) return;
     let data; let uploads; let accounts;
-    try { [data, uploads, accounts] = await Promise.all([call('/sources'), call('/uploads'), call('/accounts')]); } catch (error) { problem(error); return; }
+    try {
+      [data, uploads, accounts] = await Promise.all([call('/sources'), call('/uploads'), call('/accounts')]);
+    } catch (error) {
+      if (!last) throw error;
+      problem(error);
+      if (error instanceof Away) timer = setTimeout(again, 30000);
+      return;
+    }
     if (!current()) return;
     const now = JSON.stringify([data, uploads, accounts]);
     const typing = main.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
     if (now !== last && !(typing && last)) {
       last = now;
+      app.attention();
       const kinds = Object.fromEntries(data.kinds.map((k) => [k.kind, k]));
       const order = { asks: 0, failed: 1 };
       const list = data.sources.filter((s) => s.kind !== 'files' || s.streams.length)

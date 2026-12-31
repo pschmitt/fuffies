@@ -58,7 +58,8 @@ python -m venv .venv
 Register a confidential client with PKCE (S256) and the redirect address
 `https://<host name>/auth/callback`. Everybody the provider lets in sees
 everything, so limit the client to the right people there. ID tokens signed
-with ES256 and RS256 are accepted. A session lasts seven days.
+with ES256 and RS256 are accepted. A session lasts seven days, so
+somebody you remove at your provider can keep an open session until then.
 
 ## How the ledger should look
 

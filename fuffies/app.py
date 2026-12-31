@@ -623,6 +623,17 @@ async def tokens(request):
     return JSONResponse({"name": name, "token": store.add_token(name, bool(data.get("writes")))}, 201)
 
 
+async def put_rule(request):
+    data, state = await body_of(request), request.app.state.data
+    kind, payee, category = (data.get(name) for name in ("kind", "payee", "category"))
+    if category not in (await state.current()).ledger.categories.get(kind if isinstance(kind, str) else "", ()):
+        raise Problem(400, "unknown category")
+    if not isinstance(payee, str) or not payee.strip() or len(payee) > 200:
+        raise Problem(400, "the rule needs a payee")
+    state.store.set_rule(kind, payee, category)
+    return Response(status_code=204)
+
+
 async def delete_rule(request):
     data = await body_of(request)
     request.app.state.data.store.set_rule(str(data.get("kind")), str(data.get("payee")), None)
@@ -850,6 +861,7 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/tokens/{{id:int}}", tokens, methods=["DELETE"]),
         Route(f"{api}/settings", settings, methods=["GET", "PATCH"]),
         Route(f"{api}/rules", delete_rule, methods=["DELETE"]),
+        Route(f"{api}/rules", put_rule, methods=["PUT"]),
         Route(f"{api}/me", me),
         Route(f"{api}/me/picture", my_picture, methods=["PUT", "DELETE"]),
         Route(f"{api}/openapi.json", lambda r: JSONResponse(document(api, SHARED_CATEGORY))),

@@ -144,7 +144,10 @@ def document(base, shared_category):
                 **path("Monthly amount and rules"),
                 **path("Set the monthly amount, or whether property minus loans counts in what you own", method="patch",
                        body={"allowance": {"type": ["number", "null"]}, "countProperty": {"type": "boolean"}})},
-            "/rules": path("Forget a rule", method="delete", body={
-                "kind": {"type": "string"}, "payee": {"type": "string"}}),
+            "/rules": {
+                **path("Forget a rule", method="delete", body={
+                    "kind": {"type": "string"}, "payee": {"type": "string"}}),
+                **path("Set a rule", method="put", body={
+                    "kind": {"type": "string"}, "payee": {"type": "string"}, "category": {"type": "string"}})},
         },
     }

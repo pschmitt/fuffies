@@ -19,6 +19,8 @@ from .patterns import Guess, payee_key, recurring
 
 NOTE = 50
 SHARED_CATEGORY = "SharedAccount"
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+          "december")
 
 
 @dataclass
@@ -422,9 +424,20 @@ class Views:
                 amount = f"{abs(b.amount):.2f}"
                 known = who["name"] if who else ""
                 hay = f"{b.payee} {known} {b.note} {amount} {amount.replace('.', ',')}".lower()
-                if not all(word in hay for word in words):
+                if not all(word in hay or self.means(word, b) for word in words):
                     continue
             yield b
+
+    def means(self, word, b):
+        """Whether a searched word is the booking's day, month, year or the start of a word in its category."""
+        if word in MONTHS:
+            return b.day.month == MONTHS.index(word) + 1
+        if word[0].isdigit():
+            iso, short = b.day.isoformat(), f"{b.day.day}.{b.day.month}."
+            spoken = (short, f"{short}{iso[:4]}", f"{b.day:%d.%m.}", f"{b.day:%d.%m.%Y}")
+            return iso == word or word in spoken or (len(word) in (4, 7) and iso.startswith(word))
+        return len(word) > 2 and any(part.startswith(word) for s in b.splits
+                                     for part in self.category_name(s.category).lower().split())
 
     def search(self, *, offset=0, limit=60, **filters):
         found = list(self.find(**filters))

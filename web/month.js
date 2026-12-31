@@ -2,7 +2,7 @@ import { icons, landscape } from './art.js';
 import { monthsChart } from './charts.js';
 import { count, euros, h, monthName, shift } from './lib.js';
 import { pile } from './pile.js';
-import { app, draw, facts, fold, head, row } from './ui.js';
+import { app, big, draw, facts, fold, head, row } from './ui.js';
 
 let thrown = false; // the notes fly once per visit
 
@@ -59,6 +59,7 @@ function spending(sum, notes) {
 }
 
 export function monthView({ summary: sum, months, recent, own }) {
+  const bare = !recent.length && !own && !months.some((m) => m.spent || m.income); // nothing in the ledger yet
   const over = sum.left < 0;
   const notes = wall(sum);
   const month = (by) => { const target = shift(sum.month, by); return target === sum.today.slice(0, 7) ? '/' : `/?month=${target}`; };
@@ -74,7 +75,7 @@ export function monthView({ summary: sum, months, recent, own }) {
             h('h1', null, monthName(sum.month)),
             h('button', { class: 'icon', 'aria-label': 'Month after', art: icons.next, disabled: latest, onclick: () => app.go(month(1)) })),
           h('p', { class: 'left' },
-            h('strong', { class: 'wide' }, euros(Math.abs(sum.left))),
+            big(Math.abs(sum.left)),
             h('span', null, over
               ? `over ${sum.allowanceSource === 'set' ? 'your monthly amount' : 'a usual month’s income'}`
               : `left, that’s ${count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies')}`)),
@@ -82,7 +83,7 @@ export function monthView({ summary: sum, months, recent, own }) {
             Array.from({ length: sum.days }, (_, index) => h('i', { class: index < sum.day ? 'past' : null })))),
         notes.node,
         facts([['Came in', sum.income], ['Spent', sum.spent], ['Invested', sum.invested]]),
-        forecast(sum)),
+        bare ? h('p', { class: 'pace' }, 'No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.') : forecast(sum)),
       h('section', { class: 'at-latest' },
         head('Latest bookings', h('a', { class: 'more', href: `/bookings?month=${sum.month}` }, 'All of this month')),
         recent.length ? recent.map((b) => row(b, true)) : h('p', { class: 'empty' }, 'No bookings this month.'))),
