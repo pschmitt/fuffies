@@ -449,7 +449,7 @@ class Feed:
         """
         every = [r for s in group for r in self.rows(s["source"], s["key"]) if not r.gone]
         ins, outs = [r for r in every if r.amount > 0], [r for r in every if r.amount < 0]
-        both = pair([replace(r, amount=-r.amount).item for r in ins], [r.item for r in outs], 1)
+        both = pair([Item(r.day, -r.amount, words(r.payee, r.note), r) for r in ins], [r.item for r in outs], 1)
         nothing = bookings, set(), {}, {}
         if len(both) < 4 or len(both) < .8 * len(ins):
             return nothing  # an ordinary account
@@ -471,10 +471,15 @@ class Feed:
         payers = {next(iter(bank.of.effect)) for one, bank in found if one.words & bank.words}
         payers |= {a for b in ledger.bookings if len(b.effect) == 2 and account in b.effect for a in b.effect}
         payers |= {a for a, n in Counter(next(iter(bank.of.effect)) for _, bank in found).items() if n > 2}
+        # Refunds are rare and may go to a card that pays nothing else. One of that amount alone will be it.
+        incomes = Counter(b.amount for b in banks if b.kind == "income" and any(
+            row is plus and b.amount == row.amount and abs((b.day - row.day).days) <= WEEK
+            for plus, _, row, _ in (w.of for w in wanted)))
         hidden, names, ids = set(), {}, {}
         for one, bank in found:
             (plus, minus, row, payee), booking = one.of, bank.of
-            if next(iter(booking.effect)) not in payers:
+            alone = row is plus and incomes[booking.amount] == 1
+            if next(iter(booking.effect)) not in payers and not alone:
                 continue
             hidden |= {plus.id, minus.id}
             ids[booking.id] = row.id

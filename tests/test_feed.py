@@ -361,6 +361,14 @@ def test_a_payment_through_paypal_the_bank_does_not_have_yet(feed, tmp_path):
         i: n for i, n in overlay.live.names.items() if i != one.id}
 
 
+@pytest.mark.parametrize(("others", "left"), [([], 0), ([(day(16), "30.00", "Somebody", "")], 2)])
+def test_a_refund_that_went_on_to_the_bank(feed, tmp_path, others, left):
+    ledger = ledger_of(tmp_path, [(day(17), "30.00", "Transfer", ""), *others])
+    through(feed, SHOPS, [Row(day(15), Decimal("30.00"), "Bookshop"), Row(day(15), Decimal("-30.00"), "")])
+    live = feed.overlay(ledger, TODAY).live.bookings
+    assert sum(abs(b.amount) == 30 for b in live) == left  # two of them: nobody knows which
+
+
 def test_the_same_amount_at_a_bank_that_pays_nothing_through_paypal(feed, tmp_path):
     ledger = ledger_of(tmp_path, [(day(2), "-20.00", "Greengrocer", "")])
     through(feed, SHOPS)
