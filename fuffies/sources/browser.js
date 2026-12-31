@@ -36,9 +36,17 @@ async ({ page, context, args }) => {
     home();
     const at = await seen(recipe[sign]);
     if (!at) return;
-    if ((recipe.boxes || []).includes(sign)) { // one box for each digit, sent by the last one
+    if ((recipe.boxes || []).includes(sign)) { // one box for each digit
+      for (const selector of recipe[sign]) { // what an earlier try left there
+        for (const box of await page.locator(selector).filter({ visible: true }).all()) await box.fill('').catch(() => {});
+      }
+      const trust = await seen(recipe.stay);
+      if (trust && !(await trust.isChecked().catch(() => true))) await trust.check().catch(() => {});
       await at.click();
       await page.keyboard.type(value, { delay: 60 });
+      // Some are sent by the last digit, others have a button, which must not be missed.
+      const send = recipe.send ? await wait(recipe.send, 2) : null;
+      if (send && (await seen(recipe[sign]))) await send.click({ timeout: 5000 }).catch(() => {});
       return;
     }
     await at.fill(value);

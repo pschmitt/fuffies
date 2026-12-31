@@ -8,6 +8,7 @@ is a list of Playwright selectors, and the first visible one counts.
     ready     signs that the user is signed in
     user, password, code      the input fields; `boxes` names those with one box per digit
     next      the button that sends a form, else Enter does
+    send      the button that sends the boxes, where the last digit does not
     stay      the box that keeps this browser signed in or known
     approve   signs that the bank waits for its app
     refused   signs that the user name, password or code is wrong
@@ -63,10 +64,14 @@ RECIPES = {
         "next": ["#btnNext", "#btnLogin", *button("^(next|weiter|suivant|log in|einloggen|connexion)$")],
         "code": ['input[autocomplete="one-time-code"]', 'input[name="otpCode"]', 'input[id^="ci-otpCode"]'],
         "boxes": ["code"],
-        "stay": ["role=checkbox[name=/trust this device|gerät vertrauen|remember this device/i]"],
+        "send": ["#securityCodeSubmit"],  # seen on the real page
+        "stay": ["role=checkbox[name=/trust this device|gerät vertrauen|remember this device"
+                 "|confiance|mémoriser cet appareil/i]"],
         "approve": ["text=/open the paypal app|öffnen sie die paypal-app|ouvrez l.application paypal/i"],
         "refused": ["text=/some of your info isn.t correct|check your (email|entries)|angaben sind (nicht|leider)"
-                    "|überprüfen sie ihre (eingaben|e-mail)/i"],
+                    "|überprüfen sie ihre (eingaben|e-mail)"
+                    "|informations (saisies )?(ne sont pas correctes|sont incorrectes)"
+                    "|code (saisi )?(est |n.est pas )(incorrect|invalide|correct|valide)/i"],
         "bot": BOT,
         "dismiss": ["#bannerDeclineButton"],
         "steps": [
