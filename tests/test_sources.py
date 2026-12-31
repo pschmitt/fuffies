@@ -199,3 +199,11 @@ def test_accounts_that_held_nothing_ask_nothing(start):
         source = next(s for s in client.get("/api/v1/sources").json()["sources"] if s["id"] == number)
         assert [(s["name"], s["last"]) for s in source["streams"]] == [
             ("Joint box", TODAY.isoformat()), ("Only a balance", None)]
+
+
+def test_a_program_may_send_a_statement(start):
+    with start() as client:
+        token = client.post("/api/v1/tokens", json={"name": "Fetcher", "writes": True}).json()["token"]
+        other = TestClient(client.app, base_url="https://testserver", headers={"Authorization": f"Bearer {token}"})
+        assert other.post("/api/v1/uploads?name=a.csv", content=statement("-7,50")).status_code in (200, 201, 202)
+        until(client, lambda d: any(s["kind"] == "files" and s["streams"] for s in d["sources"]))

@@ -51,6 +51,21 @@ no file events. The files themselves are never changed. The app can only watch
 folders inside those the server allows with `services.fuffies.folders` or
 `FUFFIES_FOLDERS` (separated by colons).
 
+## Banks without an interface
+
+If a bank offers neither FinTS nor Enable Banking, a program of yours can sign in
+there with a browser and download the statements. Let it save them in a watched
+folder, or send each file:
+
+```sh
+curl --fail -H "Authorization: Bearer $(cat token)" \
+  --data-binary @statement.pdf \
+  "https://fuffies.example.com/api/v1/uploads?name=statement.pdf"
+```
+
+Make the token in the settings, with the right to change things. The same
+statement twice, or once as PDF and once as CSV, adds nothing twice.
+
 ## Kinds
 
 | Kind | What it reads |
