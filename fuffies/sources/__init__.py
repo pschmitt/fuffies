@@ -106,6 +106,8 @@ class Source(ABC):
     about: str  # one sentence: what you get and what you need
     every: int = 360  # minutes between two runs
     fields: tuple[Field, ...] = ()
+    address: tuple[str, ...] = ("url", "server")  # with another value here, the secrets have to be entered again
+    rare: bool = False  # a restart of the app is no reason to run
 
     def __init__(self, config: dict, memory: dict):
         self.config, self.memory = config, memory

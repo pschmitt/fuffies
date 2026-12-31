@@ -507,7 +507,7 @@ def config_from(kind, given, old=None):
     """
     config, old = {}, old or {}
     moved = any(old.get(name) and str(given.get(name) or "").strip().rstrip("/") != old[name].rstrip("/")
-                for name in ("url", "server"))
+                for name in kind.address)
     for f in kind.fields:
         value = given.get(f.name)
         value = "" if value is None else str(value).strip()
@@ -574,7 +574,7 @@ async def change_source(request):
     config = config_from(runner.kinds[source["kind"]], data.get("config") or {}, source["config"])
     name = str(data.get("name") or "").strip()[:60] or source["name"]
     # Corrected values deserve a new try, also after the bank refused the old ones.
-    memory = {k: v for k, v in source["memory"].items() if k != "refused"}
+    memory = {k: v for k, v in source["memory"].items() if k not in ("refused", "waits")}
     state.feed.change_source(source["id"], name=name, config=config, memory=memory, state="new", message="",
                              question=None, missing="", good=None)
     runner.start(source["id"])

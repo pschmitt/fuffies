@@ -91,11 +91,14 @@ function question(source, again) {
   const ask = source.question;
   const answer = (text) => attempt(() => call(`/sources/${source.id}/answer`, { method: 'POST', body: { text } })).then(again);
   if (ask.kind === 'link') return h('div', { class: 'ask' }, h('p', null, ask.text), h('a', { class: 'go', href: ask.link }, 'Continue to your bank'));
+  // The browser that waits at the bank, for whoever wants or has to do it there.
+  const look = ask.link && h('a', { class: 'plain', href: ask.link, target: '_blank', rel: 'noreferrer' }, 'Open browser');
   if (ask.kind === 'code') {
     const code = h('input', { id: `code-${source.id}`, required: true, autocomplete: 'one-time-code' });
-    return h('form', { class: 'ask', onsubmit: (event) => { event.preventDefault(); answer(code.value); } }, field(ask.text, code), h('button', { class: 'go' }, 'Submit'));
+    return h('form', { class: 'ask', onsubmit: (event) => { event.preventDefault(); answer(code.value); } }, field(ask.text, code), h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Submit'), look));
   }
-  return h('div', { class: 'ask' }, h('p', null, ask.text), h('button', { class: 'go', onclick: () => answer('') }, 'I’ve approved it'));
+  return h('div', { class: 'ask' }, h('p', null, ask.text),
+    h('div', { class: 'buttons' }, look, h('button', { class: 'go', onclick: () => answer('') }, look ? 'Done' : 'I’ve approved it')));
 }
 
 function place(source, stream, accounts, again) {

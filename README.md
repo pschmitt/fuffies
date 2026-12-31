@@ -38,6 +38,9 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 - **Data comes in by itself**: bank accounts over FinTS, Enable Banking or Home
   Assistant, watched folders, email attachments (IMAP or a Bichon archive),
   Bitcoin and Monero wallets. See [Sources and files](docs/sources.md).
+- **Bank websites**: for banks with nothing but a website, a browser of your
+  [browser-daemon](https://github.com/pschmitt/browser-daemon) signs in once a
+  day and fetches the export. So far for PayPal and Trade Republic, both untested.
 - **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
   without counting anything twice. A PDF counts only if its transactions add up to
   its balances; an AI of your choice can help with scans.

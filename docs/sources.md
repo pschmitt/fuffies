@@ -65,10 +65,50 @@ no file events. The files themselves are never changed. The app can only watch
 folders inside those the server allows with `services.fuffies.folders` or
 `FUFFIES_FOLDERS` (separated by colons).
 
-## Banks without an interface
+## Bank websites
 
-If a bank offers neither FinTS nor Enable Banking, a program of yours can sign in
-there with a browser and download the statements. Let it save them in a watched
+Some banks have no interface at all, only an export on their website. A
+`browser` source signs in there once a day with a browser of your
+[browser-daemon](https://github.com/pschmitt/browser-daemon) and downloads it.
+There are recipes for **PayPal** (the activity report as CSV) and **Trade
+Republic** (the transaction export). Both follow public descriptions and have not
+been tried on the real sites yet. If a site looks different, the source names the
+step it did not find and does nothing else.
+
+browser-daemon needs a cluster secret and has to allow runs
+(`services.browser-daemon.run.enable`). Fuffies gets that secret, and with it
+control over every browser there, so only use a browser-daemon you would trust
+with your bank password.
+
+- **Sign-in.** The password is typed only on the bank's own address and is in no
+  log. A password the bank has refused is not sent again until you change the
+  settings.
+- **Approvals.** The browser has a profile of its own, so the bank knows it the
+  next time. When the bank wants a code or an approval, the Data sources page asks you.
+- **Bot checks** are never worked around. **Open browser** takes you to the
+  live view, where you do what the page asks for, then press **Done**.
+- **Proxy.** With `proxy` set to the id of a proxy that browser-daemon knows, the
+  bank is only opened when the browser really uses it. Otherwise nothing is
+  opened, and the source says so.
+
+```nix
+{
+  kind = "browser";
+  name = "PayPal";
+  bank = "paypal"; # or traderepublic
+  user = "ada@example.org";
+  password.file = "/run/secrets/paypal";
+  url = "https://browser.example.com";
+  secret.file = "/run/secrets/browser-daemon";
+  profile = "paypal"; # made if it does not exist
+  proxy = "home-line"; # optional
+}
+```
+
+## Banks without any of these
+
+A program of yours can also sign in to a bank with a browser and download the
+statements. Let it save them in a watched
 folder, or send each file:
 
 ```sh
@@ -90,6 +130,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |
+| `browser` | the export on a bank's website, through a browser-daemon |
 | `bitcoin` | addresses and extended public keys, through an Esplora server |
 | `monero` | a wallet behind `monero-wallet-rpc` |
 | `coinbase` | balances, with a read-only API key |

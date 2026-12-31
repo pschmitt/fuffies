@@ -20,8 +20,8 @@ log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "HomeAssistant", "folder": "Folder",
-         "mail": "Mail", "bichon": "Bichon", "bitcoin": "Bitcoin", "monero": "Monero", "coinbase": "Coinbase",
-         "prices": "Prices"}
+         "mail": "Mail", "bichon": "Bichon", "browser": "Browser", "bitcoin": "Bitcoin", "monero": "Monero",
+         "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
 PATIENCE = 6 * 3600  # banks are often away for some hours at night: seconds without a good run before it is a trouble
@@ -71,7 +71,8 @@ class Runner:
             old = known.pop((kind, name), None)
             number = old["id"] if old else self.feed.add_source(kind, name, {}, fixed=True)
             self.declared[number] = ({k: value_of(v) for k, v in entry.items()}, accounts)
-            self.feed.change_source(number, due=0)
+            if old is None or not getattr(self.kinds.get(kind), "rare", False):
+                self.feed.change_source(number, due=0)
         for gone in known.values():
             self.feed.drop_source(gone["id"])
 

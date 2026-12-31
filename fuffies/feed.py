@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS links (booking TEXT PRIMARY KEY, live TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, price TEXT NOT NULL,
   PRIMARY KEY (currency, day));
 """
-DOCUMENTS = {"files", "folder", "mail", "bichon"}
+DOCUMENTS = {"files", "folder", "mail", "bichon", "browser"}
 IGNORE = ""  # the user does not want this account; None: not decided yet
 
 
