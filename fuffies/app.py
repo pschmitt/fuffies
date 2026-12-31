@@ -497,13 +497,20 @@ def source_of(request):
 
 
 def config_from(kind, given, old=None):
-    """The values of a source's form. An empty secret keeps the old one."""
-    config = {}
+    """The values of a source's form. An empty secret keeps the old one.
+
+    Not for another address: whoever changes it must know the secret, or a stored PIN could be sent anywhere.
+    """
+    config, old = {}, old or {}
+    moved = any(old.get(name) and str(given.get(name) or "").strip().rstrip("/") != old[name].rstrip("/")
+                for name in ("url", "server"))
     for f in kind.fields:
         value = given.get(f.name)
         value = "" if value is None else str(value).strip()
         if not value and f.kind == "secret":
-            value = (old or {}).get(f.name, "")
+            value = old.get(f.name, "")
+            if value and moved:
+                raise Problem(400, f"The address is a new one. Enter this again: {f.label}")
         if f.needed and not value and not f.default:
             raise Problem(400, f"{f.label} is missing")
         if f.choices and value and value not in [c[0] for c in f.choices]:

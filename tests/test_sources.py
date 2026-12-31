@@ -96,6 +96,10 @@ def test_home_assistant_from_the_form_to_the_balance(start, assistant):
         # An empty secret keeps the old one; a wrong one is told.
         assert client.put(f"/api/v1/sources/{number}", json={"config": {**config, "token": ""}}).status_code == 204
         until(client, lambda d: source(d)["state"] == "ok" and not source(d)["busy"])
+        # A stored secret never goes to another address.
+        moved = {**config, "url": "http://elsewhere.example", "token": ""}
+        refused = client.put(f"/api/v1/sources/{number}", json={"config": moved})
+        assert refused.status_code == 400 and "Access token" in refused.json()["error"]
         client.put(f"/api/v1/sources/{number}", json={"config": {**config, "token": "wrong"}})
         until(client, lambda d: source(d)["state"] == "failed")
         assert client.get("/api/v1/sources/attention").json()["count"] == 1

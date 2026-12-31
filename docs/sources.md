@@ -115,4 +115,5 @@ services.fuffies = {
 A value of the form `{ file = …; }` is read from that file and is not stored.
 Without NixOS, `FUFFIES_SOURCES` names a TOML file with the same content:
 `[[source]]` tables and one `[ai]` table. Secrets of sources added in the app
-are kept in the app's database, so protect that file.
+are kept in the app's database, so protect that file. Nobody can read them back
+through the app, and a changed server address asks for them again.
