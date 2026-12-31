@@ -76,7 +76,7 @@ def document(base, shared_category):
                                **path("Remove a contact", number, method="delete")},
             "/contacts/{id}/picture": picture(number),
             "/pictures/{name}": path("An uploaded picture as WebP", {**booking, "name": "name"}),
-            "/me": path("Who you are, and your picture"),
+            "/me": path("Who you are, your picture, and an id of this server that stays when its address changes"),
             "/me/picture": picture(),
             "/categories": path("Categories a booking can have"),
             "/bookings": path(

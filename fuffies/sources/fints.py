@@ -95,13 +95,13 @@ class FinTS(Source):
     every = 360
     fields = (
         Field("bank", "Bank code", hint="BLZ, 8 digits"),
-        Field("url", "FinTS address", hint="starts with https://, your bank tells it"),
-        Field("user", "User name", hint="as in online banking"),
+        Field("url", "FinTS address", hint="Starts with https://, your bank tells it"),
+        Field("user", "User name", hint="As in online banking"),
         Field("pin", "PIN", "secret", hint="It is sent to the bank only."),
         Field("product", "Product id", hint="free, from the German Banking Industry Committee: fints.org"),
-        Field("method", "TAN method", hint="its number, such as 922; empty: the first one the bank offers",
+        Field("method", "TAN method", hint="Its number, such as 922; empty: the first one the bank offers",
               needed=False),
-        Field("medium", "TAN device", hint="its name at the bank, only if you have several", needed=False),
+        Field("medium", "TAN device", hint="Its name at the bank, only if you have several", needed=False),
     )
 
     def fetch(self, since, answer=None):

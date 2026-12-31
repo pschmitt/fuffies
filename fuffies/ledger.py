@@ -54,7 +54,7 @@ class Booking:
     was: str | None = None  # id of the provisional booking this one replaced
     pending: bool = False
     units: dict[str, Decimal] = field(default_factory=dict)  # coins and shares that moved
-    effect: dict[str, Decimal] = field(default_factory=dict)  # account -> euros, for bookings not in the ledger
+    effect: dict[str, Decimal] = field(default_factory=dict)  # account -> euros
     iban: str = ""  # of the other side, if anybody said it
 
 
@@ -145,10 +145,13 @@ def to_booking(row, order):
     if not given:
         given = "x-" + hashlib.sha256(json.dumps([day, payee, note, row[6]]).encode()).hexdigest()[:20]
     ordered = sorted(assets, key=lambda p: p.number > 0)
+    effect = {}
+    for p in cash:
+        effect[p.account] = effect.get(p.account, ZERO) + p.number
     return Booking(
         id=str(given), day=date.fromisoformat(day), payee=(payee or "").strip(), note=(note or "").strip(),
         kind=kind, amount=amount, shared=shared, accounts=list(dict.fromkeys(p.account for p in ordered)),
-        splits=splits, order=order, was=str(was) if was else None, pending=pending, units=units,
+        splits=splits, order=order, was=str(was) if was else None, pending=pending, units=units, effect=effect,
         iban=iban_in(iban) or iban_in(note or "")), postings
 
 

@@ -95,7 +95,9 @@ def test_choice_survives_a_rebuilt_ledger(client, path):
 
 def test_refuses_nonsense(client):
     booking = client.get("/api/v1/bookings?q=QX-4471").json()["bookings"][0]["id"]
-    transfer = client.get("/api/v1/bookings?kind=transfer").json()["bookings"][0]["id"]
+    moved = client.get("/api/v1/bookings?kind=transfer").json()["bookings"][0]
+    transfer = moved["id"]
+    assert [moved["amounts"][a] for a in moved["accounts"]] == [-moved["amount"], moved["amount"]]
     assert client.patch(f"/api/v1/bookings/{booking}", json={"category": "Salary"}).status_code == 400
     assert client.patch(f"/api/v1/bookings/{transfer}", json={"category": "Fees"}).status_code == 409
     assert client.get("/api/v1/overview?month=2026-13").status_code == 400

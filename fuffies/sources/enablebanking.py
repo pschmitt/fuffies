@@ -41,10 +41,10 @@ class EnableBanking(Source):
              "You need a free application of your own at enablebanking.com.")
     every = 360
     fields = (
-        Field("application", "Application id", hint="from the control panel of Enable Banking"),
-        Field("key", "Private key", "secret", hint="the whole PEM file, from BEGIN to END"),
-        Field("country", "Country", hint="two letters", default="DE"),
-        Field("bank", "Bank", hint="its name as Enable Banking lists it"),
+        Field("application", "Application id", hint="From the control panel of Enable Banking"),
+        Field("key", "Private key", "secret", hint="The whole PEM file, from BEGIN to END"),
+        Field("country", "Country", hint="Two letters", default="DE"),
+        Field("bank", "Bank", hint="Its name as Enable Banking lists it"),
         Field("psu", "Kind of customer", "choice", default="personal",
               choices=(("personal", "Personal"), ("business", "Business"))),
     )

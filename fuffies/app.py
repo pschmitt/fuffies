@@ -652,6 +652,7 @@ async def me(request):
     subject = request.scope["fuffies.subject"]
     picture = request.app.state.data.store.portrait(subject) if subject else None
     return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__,
+                         "server": request.app.state.data.store.server(),
                          "icon": f"/api/v1/pictures/{picture}" if picture else None,
                          "writes": right != "read", "ingress": bool(ingress(request))})
 

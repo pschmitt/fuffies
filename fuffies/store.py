@@ -107,6 +107,14 @@ class Store:
         else:
             self._write("INSERT OR REPLACE INTO settings VALUES (?, ?)", key, str(value))
 
+    def server(self):
+        """An id for this installation. It stays when the address changes."""
+        known = self.setting("server")
+        if known is None:
+            known = secrets.token_hex(8)
+            self.set_setting("server", known)
+        return known
+
     def decided(self):
         allowance = self.setting("allowance")
         return Decisions(choices=self.choices(), rules=self.rules(), limits=self.limits(), goals=self.goals(),
