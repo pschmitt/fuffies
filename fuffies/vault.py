@@ -42,10 +42,17 @@ class Vault:
         self.files = [os.path.expandvars(p["file"] if isinstance(p, dict) else p) for p in (ca, cert, key)]
 
     def fill(self, config):
-        """The settings of a source with every Entry replaced by what the vault says."""
+        """The settings of a source with every Entry replaced by what the vault says.
+
+        A one-time code is only good for seconds: it becomes a function that reads it when the bank asks."""
         wanted = {name: value for name, value in config.items() if isinstance(value, Entry)}
+        codes = {name: value for name, value in wanted.items() if value.field == "totp"}
+        now = self._values({name: value for name, value in wanted.items() if name not in codes})
+        return config | now | {name: lambda e=entry: self._values({"code": e})["code"] for name, entry in codes.items()}
+
+    def _values(self, wanted):
         if not wanted:
-            return config
+            return {}
         try:
             if self.transport:
                 trust = True
@@ -57,7 +64,7 @@ class Vault:
         headers = {"X-Rbw-Account": self.account} if self.account else {}
         with httpx.Client(verify=trust, headers=headers, timeout=20, transport=self.transport,
                           trust_env=False) as client:
-            return config | {name: self._read(client, entry) for name, entry in wanted.items()}
+            return {name: self._read(client, entry) for name, entry in wanted.items()}
 
     def _read(self, client, entry):
         item, field = quote(entry.item, safe=""), quote(entry.field, safe="")

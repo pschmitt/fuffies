@@ -145,7 +145,9 @@ class Runner:
         self.feed.change_source(number, ran=time.time(), due=time.time() + kind.every * 60)
         memory = source["memory"]
         try:
-            if answer is None and source["fixed"] and source["good"] is None and getattr(kind, "rare", False):
+            alone = any(isinstance(v, Entry) and v.field == "totp" for v in self.config_of(source).values())
+            if (answer is None and source["fixed"] and source["good"] is None and getattr(kind, "rare", False)
+                    and not alone):
                 # Nobody may be there right after an installation, and banks want one at the first sign-in.
                 raise NeedsYou(f"{source['name']} is ready for its first sign-in. The bank may ask for a code or an "
                                "approval, so have your phone at hand.", kind="first")

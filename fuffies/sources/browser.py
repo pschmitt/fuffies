@@ -107,6 +107,11 @@ class Browser(Source):
         try:
             out = daemon.run(place, self._args(recipe, start, code), tab=place.get("page"))
             result = out.get("result") or {}
+            if result.get("needs") == "code" and not result.get("wrong") and callable(self.config.get("code")):
+                # The vault has it. Once only: a code that was refused is for a person to look at.
+                place = {**place, "page": out.get("page") or ""}
+                out = daemon.run(place, self._args(recipe, start, self.config["code"]()), tab=place["page"])
+                result = out.get("result") or {}
             if result.get("refused"):
                 raise self._refused(recipe)
             if result.get("needs"):

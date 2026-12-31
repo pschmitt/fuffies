@@ -27,6 +27,13 @@ def test_a_login_from_the_vault():
     assert isinstance(config["password"], Entry)  # what was read stays with the run
 
 
+def test_a_code_is_read_when_the_bank_asks():
+    there, asked = vault(httpx.Response(200, json={"value": "123456"}))
+    config = there.fill({"password": Entry("a1"), "code": value_of({"rbw": "a1", "field": "totp"})})
+    assert len(asked) == 1
+    assert config["code"]() == "123456" and asked[1][0].endswith("/fields/totp")
+
+
 def test_without_a_login_the_vault_is_not_asked():
     there, asked = vault(httpx.Response(500))
     assert there.fill({"a": "b"}) == {"a": "b"} and not asked

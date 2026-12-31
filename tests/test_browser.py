@@ -203,6 +203,19 @@ def test_a_person_is_needed(source, what, kind, answer):
     assert run["tab"] == "TAB1" and run["args"]["resumed"] and run["args"]["code"] == answer.strip()
 
 
+def test_a_code_from_the_vault(source):
+    codes = iter(["111111", "222222"])
+    daemon, memory = Daemon(needs("code"), DONE), {}
+    source(daemon, memory, code=lambda: next(codes)).fetch(SINCE)
+    assert [(r.get("tab"), r["args"]["code"]) for r in daemon.runs] == [(None, ""), ("TAB1", "111111")]
+    assert "waits" not in memory
+    # Refused: it is not tried again, a person looks at it.
+    daemon = Daemon(needs("code"), needs("code", wrong=True))
+    with pytest.raises(NeedsYou, match="not accepted"):
+        source(daemon, memory, code=lambda: next(codes)).fetch(SINCE)
+    assert len(daemon.runs) == 2 and next(codes, None) is None
+
+
 def test_a_wrong_code_and_a_closed_tab(source):
     memory = {}
     with pytest.raises(NeedsYou):

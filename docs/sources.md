@@ -201,7 +201,10 @@ services.fuffies.vault = {
 ```
 
 In the source, write `user = { rbw = "<item id>"; field = "username"; };` and
-`password.rbw = "<item id>";`. While the vault is locked the source waits and
+`password.rbw = "<item id>";`. For a bank website, `code = { rbw = "<item id>"; field
+= "totp"; };` also answers its question for a one-time code: Fuffies then reads the
+current code (the policy needs `totp`), and the first sign-in does not wait for you.
+Password and second factor are then in the same hands. While the vault is locked the source waits and
 looks again every 15 minutes. Fuffies cannot unlock it.
 
 ## Banks without any of these
