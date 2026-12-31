@@ -77,6 +77,14 @@ class Found:
 class Failed(Exception):
     """It did not work. The text is one plain sentence for the user."""
 
+    soon = None  # minutes until the next try, if that is before the usual time
+
+
+class Busy(Failed):
+    """Nothing is wrong, there was just no room for it at the moment."""
+
+    soon = 30
+
 
 class NeedsYou(Exception):  # noqa: N818
     """Only a person can go on. The next `fetch` gets the answer."""

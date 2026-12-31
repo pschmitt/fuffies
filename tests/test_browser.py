@@ -3,11 +3,14 @@
 The last tests need a real one: they sign in to a small invented bank that this file serves. They run when
 FUFFIES_TEST_BROWSER names a browser-daemon that runs scripts, FUFFIES_TEST_SECRET the file with its secret and
 FUFFIES_TEST_HOST an address of this machine that its browsers can reach (never a loopback address), and
-FUFFIES_TEST_PROXY the id of a proxy it knows."""
+FUFFIES_TEST_PROXY the id of a proxy it knows. For a limited token, FUFFIES_TEST_PROFILE and FUFFIES_TEST_PORT say
+which profile and which port of this machine it is for."""
 
+import asyncio
 import json
 import os
 import threading
+import time
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,7 +22,7 @@ import pytest
 from fuffies.app import Problem, config_from
 from fuffies.feed import Feed
 from fuffies.runner import KINDS, Runner
-from fuffies.sources import Failed, NeedsYou
+from fuffies.sources import Busy, Failed, NeedsYou
 from fuffies.sources.browser import SCRIPT, Browser
 from fuffies.sources.recipes import RECIPES, Recipe
 from fuffies.store import Store
@@ -45,7 +48,9 @@ SECOND = paypal(("04.02.2026", "Kiosk", "EUR", "-10,00", "T2", "60,00"),
 class Daemon:
     """What Fuffies uses of browser-daemon. `outcomes` are the answers of its runs, in this order."""
 
-    def __init__(self, *outcomes, file=FIRST, profiles=(), proxies=("home",), uses="as asked"):
+    def __init__(self, *outcomes, file=FIRST, profiles=(), proxies=("home",), uses="as asked", limited=False,
+                 full=False, gone=False):
+        self.limited, self.full, self.gone = limited, full, gone  # gone: closed for somebody else during the run
         self.outcomes, self.file, self.proxies, self.uses = list(outcomes), file, proxies, uses
         self.profiles, self.runs, self.calls, self.sessions = list(profiles), [], [], {}
 
@@ -57,6 +62,15 @@ class Daemon:
         route = path.removeprefix("/api/peers/far").removeprefix("/api")
         if body.get("proxy") and body["proxy"] not in self.proxies:
             return httpx.Response(400, json={"error": "Unknown proxy"})
+        if self.limited:
+            assert not path.startswith("/api/peers/")
+            own = next((p for p in self.profiles if route == f"/profiles/{p['name']}"), None)
+            if method == "GET" and route.startswith("/profiles/"):
+                return httpx.Response(200 if own else 404, json=own or {})
+            if route == "/mesh/overview":
+                return httpx.Response(403, json={})
+        if self.full and (method, route) == ("POST", "/sessions"):
+            return httpx.Response(503, json={"error": "Session limit reached. Try again later."})
         if route == "/mesh/overview":
             return httpx.Response(200, json={"local_node": {"name": "near", "url": "https://near.example.com"},
                                              "profiles": self.profiles})
@@ -67,14 +81,18 @@ class Daemon:
             return httpx.Response(201, json={"id": "s1", "proxy": body.get("proxy")})
         if route == "/run":
             self.runs.append(body)
+            if self.gone:
+                self.sessions.clear()
             out = self.outcomes.pop(0)
+            if isinstance(out, int):
+                return httpx.Response(out, json={"error": "refused"})
             return httpx.Response(200 if out.get("ok") else 422, json=out)
         if (method, route) == ("DELETE", "/sessions/s1"):
             self.sessions.pop("s1", None)
             return httpx.Response(204)
         if (method, route) == ("GET", "/sessions/s1") and "s1" in self.sessions:
             return httpx.Response(200, json={"session": {"id": "s1", "proxy": self.sessions.get("s1")}, "targets": []})
-        if route == "/sessions/s1/downloads":
+        if route == "/sessions/s1/downloads" and "s1" in self.sessions:
             return httpx.Response(200, json=[{"id": "d1", "name": "x.csv", "state": "completed"}])
         if route == "/sessions/s1/downloads/d1":
             return httpx.Response(200, content=self.file.encode())
@@ -137,6 +155,7 @@ def test_overlapping_exports_add_nothing_twice(source, tmp_path):
 
 def test_the_browser_stays_open_only_for_a_person(source):
     def closed(daemon, memory, *more):
+        daemon.sessions["s1"] = None
         try:
             source(daemon, memory).fetch(SINCE, *more)
         except (Failed, NeedsYou):
@@ -269,6 +288,63 @@ def test_the_proxy_is_gone_when_a_person_has_answered(source):
     assert not daemon.runs
 
 
+# --- a limited token, and a node with little room --------------------------
+
+@pytest.mark.parametrize("known", [False, True])
+def test_a_limited_token(source, known):
+    """It cannot list what is there, only ask for its own profile."""
+    profiles = [{"name": "fuffies-paypal", "proxy": None, "session_id": None}] if known else []
+    daemon = Daemon(needs("approve"), limited=True, profiles=profiles)
+    memory = {}
+    with pytest.raises(NeedsYou) as asked:
+        source(daemon, memory, proxy="home").fetch(SINCE)
+    assert asked.value.link == "https://near.example.com/handoff/?page=TAB1"
+    assert [(m, p) for m, p, _ in daemon.calls] == [
+        ("GET", "/api/mesh/overview"), ("GET", "/api/profiles/fuffies-paypal"),
+        ("PATCH", "/api/profiles/fuffies-paypal") if known else ("POST", "/api/profiles"),
+        ("POST", "/api/sessions"), ("GET", "/api/sessions/s1"), ("POST", "/api/run")]
+
+
+@pytest.mark.parametrize(("status", "said"), [(403, "checksum"), (409, "Nothing was opened")])
+def test_a_limited_token_refuses_the_run(source, status, said):
+    for proxy in ("", "home"):
+        with pytest.raises(Failed, match=said) as error:
+            source(Daemon(status, limited=True), proxy=proxy).fetch(SINCE)
+        assert error.value.soon is None
+
+
+def test_it_waits_until_there_is_room(source):
+    with pytest.raises(Failed, match="no free browser") as error:
+        source(Daemon(full=True)).fetch(SINCE)
+    assert error.value.soon == 30
+    # The browser had to make room for somebody else in the middle of it.
+    for out in ({"ok": False, "error": "fuffies:page"}, DONE):
+        memory = {}
+        with pytest.raises(Failed, match="was closed during the update") as error:
+            source(Daemon(out, gone=True), memory).fetch(SINCE)
+        assert error.value.soon == 30 and "refused" not in memory and "waits" not in memory
+    # A site that has changed is no reason to hurry.
+    with pytest.raises(Failed) as error:
+        source(Daemon({"ok": False, "error": "fuffies:page"})).fetch(SINCE)
+    assert error.value.soon is None
+
+
+def test_the_next_try_is_soon(tmp_path):
+    feed = Feed(Store(tmp_path / "db"))
+    number = feed.add_source("browser", "PayPal", {})
+
+    def due(error):
+        class Fails(Browser):
+            def fetch(self, since, answer=None):
+                raise error
+        runner = Runner.__new__(Runner)
+        runner.feed, runner.kinds, runner.config_of = feed, {"browser": Fails}, lambda source: {}
+        asyncio.run(runner.run(number))
+        return (feed.source(number)["due"] - time.time()) / 60
+    assert 29 < due(Busy("full")) < 31
+    assert 1439 < due(Failed("changed")) < 1441
+
+
 # --- settings --------------------------------------------------------------
 
 @pytest.mark.parametrize("config", [{"url": "http://browser.example.com"}, {"url": "browser"}, {"bank": "other"},
@@ -396,7 +472,8 @@ real = pytest.mark.skipif(not DAEMON, reason="needs a browser-daemon")
 
 @pytest.fixture
 def bank(monkeypatch):
-    server = ThreadingHTTPServer((os.environ["FUFFIES_TEST_HOST"], 0), Bank)
+    port = int(os.environ.get("FUFFIES_TEST_PORT", 0))
+    server = ThreadingHTTPServer((os.environ["FUFFIES_TEST_HOST"], port), Bank)
     server.key = os.urandom(8).hex()
     server.seen, server.asks, server.approved, server.changed, server.exports = [], "", False, False, 2
     server.file = FIRST
@@ -416,10 +493,12 @@ def bank(monkeypatch):
                   {"name": "download", "rows": "table tbody tr", "seconds": 60,
                    "take": ["role=link[name=Download]"]}]}))
     server.config = {"bank": "paypal", "user": "ada", "password": "hunter2", "url": DAEMON,
-                     "profile": f"fuffies-test-{server.key}", "proxy": os.environ.get("FUFFIES_TEST_PROXY", ""),
+                     "profile": os.environ.get("FUFFIES_TEST_PROFILE") or f"fuffies-test-{server.key}",
+                     "proxy": os.environ.get("FUFFIES_TEST_PROXY", ""),
                      "secret": Path(os.environ["FUFFIES_TEST_SECRET"]).read_text().strip()}
     yield server
     server.shutdown()
+    server.server_close()
 
 
 def count(bank, path):

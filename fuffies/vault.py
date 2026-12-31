@@ -17,6 +17,8 @@ from .sources import Failed
 class Locked(Failed):
     """The vault is locked, or its agent is not running. Nothing is wrong with the source."""
 
+    soon = 15
+
 
 @dataclass(frozen=True)
 class Entry:

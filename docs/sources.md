@@ -75,10 +75,29 @@ Republic** (the transaction export). Both follow public descriptions and have no
 been tried on the real sites yet. If a site looks different, the source names the
 step it did not find and does nothing else.
 
-browser-daemon needs a cluster secret and has to allow runs
-(`services.browser-daemon.run.enable`). Fuffies gets that secret, and with it
-control over every browser there, so only use a browser-daemon you would trust
-with your bank password.
+browser-daemon has to allow runs (`services.browser-daemon.run.enable`). Give
+Fuffies a **run token** of it, not its cluster secret: the token only works for
+the profiles, the script, the websites and the proxy you name, while the cluster
+secret controls every browser there. Fuffies types your bank password in a
+browser of that machine, so use one you trust with it.
+
+```nix
+# On the machine that runs browser-daemon. Create the token with `openssl rand -hex 32`.
+services.browser-daemon.run.tokens.fuffies = {
+  tokenFile = "/run/secrets/browser-daemon-fuffies";
+  profiles = [ "fuffies-paypal" ];
+  sites = [ "paypal.com" ]; # traderepublic.com for Trade Republic
+  proxy = "home-line"; # optional; then set the same proxy in Fuffies
+  scripts = [ inputs.fuffies.packages.${system}.default.browserScript ];
+};
+```
+
+`browserScript` is the SHA-256 of `fuffies/sources/browser.js`. It changes when an
+update changes that file, and then has to be updated here as well, or
+browser-daemon refuses the run. The address must be the one of that machine
+itself, because other machines of a mesh do not know the token. If browser-daemon
+has no free browser, or needs this one for something else, Fuffies tries again
+after half an hour.
 
 - **Sign-in.** The password is typed only on the bank's own address and is in no
   log. A password the bank has refused is not sent again until you change the
@@ -99,8 +118,8 @@ with your bank password.
   user = "ada@example.org";
   password.file = "/run/secrets/paypal";
   url = "https://browser.example.com";
-  secret.file = "/run/secrets/browser-daemon";
-  profile = "paypal"; # made if it does not exist
+  secret.file = "/run/secrets/browser-daemon-fuffies"; # the run token
+  profile = "fuffies-paypal"; # created if it does not exist; this is the default
   proxy = "home-line"; # optional
 }
 ```

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .ledger import BASE
 from .sources import Failed, NeedsYou
-from .vault import Entry, Locked, Vault, entry_of
+from .vault import Entry, Vault, entry_of
 
 log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
@@ -25,7 +25,6 @@ KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "H
          "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
-LOCKED = 15  # minutes until the next look at a vault that was locked
 PATIENCE = 6 * 3600  # banks are often away for some hours at night: seconds without a good run before it is a trouble
 
 
@@ -161,8 +160,8 @@ class Runner:
             question = {"text": need.question, "kind": need.kind, "link": need.link}
             self.feed.change_source(number, state="asks", message="", question=question, memory=memory)
         except Failed as error:
-            soon = {"due": time.time() + LOCKED * 60} if isinstance(error, Locked) else {}
-            self.feed.change_source(number, state="failed", message=str(error), question=None, memory=memory, **soon)
+            when = {"due": time.time() + error.soon * 60} if error.soon else {}
+            self.feed.change_source(number, state="failed", message=str(error), question=None, memory=memory, **when)
         except Exception as error:
             # Only the kind of error: its text may hold an address or an answer of the bank.
             log.error("source %s failed: %s", source["kind"], type(error).__name__, exc_info=log.isEnabledFor(10))

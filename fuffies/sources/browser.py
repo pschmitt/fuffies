@@ -26,7 +26,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ..documents import LARGEST, Shelf
-from . import Failed, Field, Found, NeedsYou, Source
+from . import Busy, Failed, Field, Found, NeedsYou, Source
 from .recipes import RECIPES
 
 SCRIPT = (Path(__file__).parent / "browser.js").read_text()
@@ -53,7 +53,8 @@ class Browser(Source):
         Field("user", "User name", hint="Your email for PayPal, your phone number for Trade Republic."),
         Field("password", "Password or PIN", kind="secret"),
         Field("url", "browser-daemon address", hint="For example https://browser.example.com"),
-        Field("secret", "Cluster secret", kind="secret", hint="This secret gives access to all browsers there."),
+        Field("secret", "Access token", kind="secret", hint="A token from browser-daemon that is limited to this "
+              "bank. The cluster secret also works, but gives access to all browsers there."),
         Field("profile", "Profile", needed=False, hint="Created if it does not exist. Default: fuffies- and the bank."),
         Field("proxy", "Proxy", needed=False, hint="ID of a proxy set up in browser-daemon. The bank is then only "
                                                    "opened through it."),
@@ -99,7 +100,7 @@ class Browser(Source):
             try:
                 return self._visit(daemon, place, recipe, start)
             except Gone:
-                raise Failed("The browser was closed during the update.") from None
+                raise Busy("The browser was closed during the update. Fuffies will try again soon.") from None
 
     def _visit(self, daemon, place, recipe, start, code=None):
         """One run in this browser and what comes of it. The browser only stays open for a person."""
@@ -183,12 +184,14 @@ class Daemon:
             answer = self.client.request(method, f"/api{path}", **more)
         except httpx.HTTPError:
             raise Failed("browser-daemon is not responding.") from None
-        if answer.status_code in (401, 403):
-            raise Failed("browser-daemon rejected the secret. Use the cluster secret.")
+        if answer.status_code == 401:
+            raise Failed("browser-daemon rejected the access token.")
+        if answer.status_code == 403 and 403 not in fine:
+            raise Failed("The access token does not allow this profile or proxy. Nothing was opened at the bank.")
         if answer.status_code == 501:
             raise Failed("Runs are not enabled in browser-daemon. Enable them there first.")
         if answer.status_code == 503:
-            raise Failed("browser-daemon has no free browser at the moment.")
+            raise Busy("browser-daemon has no free browser at the moment. Fuffies will try again soon.")
         if answer.status_code >= 300 and answer.status_code not in fine:
             raise Failed(f"browser-daemon returned an error ({answer.status_code}).")
         return answer
@@ -201,7 +204,7 @@ class Daemon:
 
     def open(self, profile):
         """The profile's browser: {node, at, session, ours: it was not running}. Nothing is opened in it yet."""
-        mesh = self.json("GET", "/mesh/overview")
+        mesh = self.mesh(profile)
         found = [p for p in mesh.get("profiles", ()) if p.get("name") == profile]
         # Of several copies the one that runs, else the one used last.
         old = max(found, key=lambda p: (bool(p.get("session_id")), p.get("modified_at_secs") or 0), default=None)
@@ -228,6 +231,22 @@ class Daemon:
             raise Failed("Unexpected response from browser-daemon.") from None
         return {"node": node, "at": at, "session": session, "ours": not (old and old.get("session_id"))}
 
+    def mesh(self, profile):
+        """The profiles there are. A limited token only sees its own, on the node it is for."""
+        answer = self.ask("GET", "/mesh/overview", fine=(403,))
+        limited = answer.status_code == 403
+        if limited:
+            answer = self.ask("GET", f"/profiles/{quote(profile, safe='')}", fine=(404,))
+        try:
+            found = answer.json()
+        except ValueError:
+            raise Failed("Unexpected response from browser-daemon.") from None
+        if not limited:
+            return found
+        here = str(self.client.base_url)
+        own = [] if answer.status_code == 404 else [{**found, "is_local": True, "node_url": here}]
+        return {"local_node": {"url": here}, "profiles": own}
+
     def close(self, place):
         try:
             self.ask("DELETE", f"/sessions/{quote(place['session'], safe='')}", place["node"], fine=(404,))
@@ -252,18 +271,27 @@ class Daemon:
                 used = None
             if used != self.proxy:
                 raise self.no_route()
-        answer = self.ask("POST", "/run", place["node"], fine=(404, 422, 504), timeout=RUN + 45, json={
+        answer = self.ask("POST", "/run", place["node"], fine=(403, 404, 409, 422, 504), timeout=RUN + 45, json={
             "session_id": place["session"], **({"tab": tab} if tab else {}), "keep_open": True, "client": "Fuffies",
             "script": SCRIPT, "args": args, "timeout_seconds": RUN, "action_timeout_seconds": 20,
             "screenshot_on_error": False})
         if answer.status_code == 404:
             raise Gone
+        if answer.status_code == 403:
+            raise Failed("The access token does not allow the script of this version of Fuffies. "
+                         "Add its checksum in browser-daemon.")
+        if answer.status_code == 409:
+            raise self.no_route() if self.proxy else Failed(
+                "The access token requires a proxy that the open browser does not use. Nothing was opened at the bank.")
         try:
             out = dict(answer.json())
         except (ValueError, TypeError):
             raise Failed("Unexpected response from browser-daemon.") from None
         if re.fullmatch(r"tab \S* not found in the session", str(out.get("error") or "")):
             raise Gone
+        if out.get("error") and self.ask("GET", f"/sessions/{session}", place["node"],
+                                         fine=(404,)).status_code == 404:
+            raise Gone  # the browser had to make room for somebody else, or was closed
         return out
 
     def download(self, place, patience):
@@ -271,7 +299,10 @@ class Daemon:
         path = f"/sessions/{quote(place['session'], safe='')}/downloads"
         end = time.monotonic() + patience
         while True:
-            files = self.json("GET", path, place["node"])
+            answer = self.ask("GET", path, place["node"], fine=(404,))
+            if answer.status_code == 404:
+                raise Gone
+            files = answer.json()
             newest = files[0] if isinstance(files, list) and files else {}
             if newest.get("state") == "completed":
                 break

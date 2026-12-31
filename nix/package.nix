@@ -52,7 +52,11 @@ runCommand "fuffies-0.1.0"
       makeWrapper
       nodejs-slim # the tests run web/loan.js
     ];
-    passthru = { inherit requirements source testPython; };
+    passthru = {
+      inherit requirements source testPython;
+      # What a limited token of browser-daemon has to allow (docs/sources.md).
+      browserScript = builtins.hashFile "sha256" ../fuffies/sources/browser.js;
+    };
     meta = {
       description = "Personal finance app on top of a Beancount ledger";
       homepage = "https://github.com/pschmitt/fuffies";
