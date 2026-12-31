@@ -43,9 +43,10 @@ export function monthView({ summary: sum, months, recent, own }) {
             h('button', { class: 'icon', 'aria-label': 'Month after', art: icons.next, disabled: latest, onclick: () => app.go(month(1)) })),
           h('p', { class: 'left' },
             big(Math.abs(sum.left)),
-            h('span', null, over
-              ? `over ${sum.allowanceSource === 'set' ? 'your monthly amount' : 'a usual month’s income'}`
-              : `left, that’s ${count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies')}`)),
+            h('span', null, `${over ? { set: 'over your', usual: 'over your usual income of', income: 'more than came in' }[sum.allowanceSource]
+              : { set: 'left of your', usual: 'left of your usual income of', income: 'left of what came in' }[sum.allowanceSource]}${
+              sum.allowanceSource === 'income' ? '' : ` ${euros(sum.allowance)}`}`),
+            !over && h('span', { class: 'fuffies' }, count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies'))),
           h('div', { class: 'days', role: 'img', 'aria-label': `Day ${sum.day} of ${sum.days}` },
             Array.from({ length: sum.days }, (_, index) => h('i', { class: index < sum.day ? 'past' : null })))),
         facts([['Came in', sum.income], ['Spent', sum.spent], ['Invested', sum.invested]]),

@@ -5,6 +5,7 @@ import {
   asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
+import { find } from './find.js';
 import { icon } from './icon.js';
 import { loanView } from './loans.js';
 import { monthView } from './month.js';
@@ -34,6 +35,7 @@ function frame() {
     h('div', { class: 'bar' },
       h('a', { class: 'brand wide', href: '/' }, h('img', { src: asset('icons/logo.svg'), alt: '', width: 40, height: 40 }), 'Fuffies'),
       tabs,
+      h('button', { class: 'icon at-desk', 'aria-label': 'Find', title: 'Find (Ctrl K)', art: icons.search, onclick: () => find() }),
       h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),

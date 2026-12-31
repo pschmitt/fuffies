@@ -49,6 +49,7 @@ class Live:
     prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
     openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
     ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
+    settled: set = field(default_factory=set)  # ledger bookings a live one shows with both sides
 
 
 def shift(month, by):
@@ -77,7 +78,8 @@ class Views:
         self.month = self.today.strftime("%Y-%m")
         self.origin, self.contacts = {}, {}  # by booking
         self.book = Book(self.decided.contacts, self.decided.accounts, logos)
-        self.bookings = [self._apply(b) for b in [*ledger.bookings, *self.live.bookings]]
+        listed = [b for b in ledger.bookings if b.id not in self.live.settled]
+        self.bookings = [self._apply(b) for b in [*listed, *self.live.bookings]]
         self.bookings.sort(key=lambda b: (b.day, b.order), reverse=True)
         self.by_id = {b.id: b for b in self.bookings}
         self.by_month = defaultdict(list)
@@ -151,12 +153,19 @@ class Views:
         return income, spent, paid_in
 
     def allowance(self, month):
-        """What a month may cost: set by the user, else the usual monthly income."""
+        """What a month may cost: set by the user, else what came in, a bonus included.
+
+        While the month runs and its salary may still come, it is the usual income if that is more.
+        """
         if self.decided.allowance is not None:
             return Decimal(self.decided.allowance), "set"
+        income = total(self.flows(month)[0].values())
+        if month < self.month:
+            return income, "income"
         past = [total(self.flows(shift(month, -n))[0].values()) for n in range(1, 7)]
         past = [value for value in past if value > 0]
-        return (Decimal(statistics.median(past)) if past else ZERO), "usual"
+        usual = Decimal(statistics.median(past)) if past else ZERO
+        return (income, "income") if income >= usual else (usual, "usual")
 
     def summary(self, month):
         income, spent, invested = self.flows(month)

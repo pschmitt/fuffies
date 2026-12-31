@@ -138,6 +138,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px var(--gap) calc(104px + e
 .left span { font-size: 1.125rem; font-weight: 600; }
 .fifty .left { padding: 0 20px 12px; }
 .fifty .left span { flex-basis: 100%; }
+.fifty .left .fuffies { font-size: 1rem; font-weight: 500; }
 main > section .left { margin: 8px 0 20px; }
 .days { display: flex; gap: 3px; height: 16px; }
 .days i { flex: 1; background: var(--day); opacity: .3; }
@@ -393,3 +394,15 @@ dialog .field { min-width: 0; }
 .scroll { overflow-x: auto; padding-bottom: 12px; }
 .plain-table thead th { color: var(--quiet); border: 0; }
 .plain-table .event td { text-align: right; color: var(--quiet); }
+
+/* Ctrl K */
+.at-desk { display: none; }
+@media (min-width: 900px) and (hover: hover) { .at-desk { display: grid; } }
+.finder ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.finder li { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; min-height: 48px; padding: 6px 10px; border-radius: 12px; cursor: pointer; }
+.finder li[aria-selected="true"] { background: var(--sunk); }
+.finder li .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.finder li .mark, .finder li .art { width: 32px; height: 32px; border-radius: 9px; font-size: .75rem; }
+.finder .art { display: grid; place-items: center; color: var(--quiet); }
+.finder .art svg { width: 22px; height: 22px; }
+@media (min-width: 640px) { .finder { margin-top: 12vh; height: min(560px, 76vh); } }

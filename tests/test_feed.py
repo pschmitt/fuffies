@@ -166,6 +166,40 @@ def test_transfer_between_own_accounts_is_one_booking(feed, tmp_path):
     assert (views.balance(ACCOUNT), views.balance(SAVINGS)) == (Decimal("50.00"), Decimal("50.00"))
 
 
+def waiting(tmp_path):
+    """A ledger that has one side of a transfer and waits for the other bank's export."""
+    ledger_of(tmp_path, [])
+    path = tmp_path / "main.beancount"
+    path.write_text(path.read_text() + f"""
+2020-01-01 open Equity:Unmatched:InTransit
+{day(3)} * "Me" "saving"
+  id: "half"
+  {ACCOUNT}  -50.00 EUR
+  Equity:Unmatched:InTransit
+""")
+    return Ledger(path)
+
+
+def test_the_other_side_of_a_transfer_the_ledger_waits_for(feed, tmp_path):
+    ledger = waiting(tmp_path)
+    take(feed, [Row(day(3), Decimal("-50.00"), "Me", "saving", iban=OTHER)])  # tells whose account it went to
+    take(feed, [Row(day(4), Decimal("50.00"), "", "INSTANT TRANSFER ME")], key=OTHER, account=SAVINGS)
+    overlay = feed.overlay(ledger, TODAY)
+    views = Views(ledger, feed.store.decided(), overlay.live, TODAY)
+    (booking,) = [b for b in views.bookings if b.kind != "opening"]
+    assert (booking.kind, booking.payee, booking.accounts) == ("transfer", "Me", [ACCOUNT, SAVINGS])
+    assert views.booking("half") is booking
+    assert (views.balance(ACCOUNT), views.balance(SAVINGS)) == (Decimal("50.00"), Decimal("50.00"))
+    assert views.summary("2026-06")["income"] == 0
+
+
+def test_the_same_amount_alone_makes_no_transfer(feed, tmp_path):
+    ledger = waiting(tmp_path)
+    take(feed, [Row(day(4), Decimal("50.00"), "Aunt", "birthday")], key=OTHER, account=SAVINGS)
+    (booking,) = feed.overlay(ledger, TODAY).live.bookings
+    assert booking.kind == "income" and not feed.overlay(ledger, TODAY).live.settled
+
+
 def test_account_without_a_ledger(feed, tmp_path):
     empty = Ledger(tmp_path / "missing.beancount")
     take(feed, [SHOP, BAKER], "500.00")
@@ -256,3 +290,18 @@ def test_a_closed_account_is_not_compared_with_the_bank(feed, tmp_path):
     path = tmp_path / "main.beancount"
     path.write_text(path.read_text() + f"\n2026-06-29 close {ACCOUNT}\n")
     assert report(feed, Ledger(path)).difference is None
+
+
+def test_left_is_what_came_in_minus_what_was_spent(feed, tmp_path):
+    rows = [(date(2026, m, 1), "1000", "Work", "salary") for m in (1, 2, 3, 4)]
+    rows += [(date(2026, 4, 2), "5000", "Work", "bonus"), (date(2026, 4, 3), "-1200", "Shop", ""),
+             (date(2026, 5, 3), "-300", "Shop", ""), (date(2026, 6, 3), "-200", "Shop", "")]
+    ledger = ledger_of(tmp_path, rows)
+
+    def left(month, today=TODAY):
+        found = Views(ledger, feed.store.decided(), today=today).summary(month)
+        return found["left"], found["allowanceSource"]
+    assert left("2026-04") == (4800, "income")  # the bonus counts
+    assert left("2026-05") == (-300, "income")  # nothing came in
+    assert left("2026-06") == (800, "usual")  # the salary may still come
+    assert left("2026-04", date(2026, 4, 20)) == (4800, "income")

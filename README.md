@@ -26,6 +26,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   went, next to what you usually spend.
 - **Bookings**: search 20 years of them while you type, by shop, amount, category
   or month, sort the open ones and let a rule remember the shop.
+- **Find anything**: `Ctrl K` goes to a page, an account, a contact, a category or a
+  booking.
 - **Contacts**: your own names, logos and pictures for shops, people and
   accounts.
 - **Plan**: fixed costs found by themselves with their next date, limits per

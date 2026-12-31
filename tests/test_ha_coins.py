@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from fuffies.sources.homeassistant import HomeAssistant
+from fuffies.sources.homeassistant import HomeAssistant, row_of
 
 
 def at(day, hour=12):
@@ -34,3 +34,12 @@ def test_a_cut_list_loses_its_oldest_day():
 def test_a_wallet_out_of_reach_is_said_not_zero():
     found, notes = wallet("unavailable", [])
     assert found is None and notes == ["Coins is unavailable."]
+
+
+def test_the_text_of_a_booking():
+    entry = {"booking_date": "2026-03-01", "amount": 5, "credit_debit_indicator": "CRDT"}
+    lines = row_of({**entry, "remittance_information": ["INSTANT TRANSFER\n\nJane  Doe", "rent"]})
+    assert (lines.payee, lines.note) == ("", "INSTANT TRANSFER Jane Doe rent")
+    assert row_of({**entry, "purpose": "a text"}).note == "a text"
+    assert row_of({**entry, "applicant_name": "", "purpose": "", "posting_text": "Interest"}).payee == "Interest"
+    assert row_of({**entry, "purpose": "books", "posting_text": "Transfer"}).payee == ""

@@ -50,7 +50,7 @@ export async function openSettings(categories) {
     return;
   }
   names = Object.fromEntries([...names.expense, ...names.income].map((c) => [c.id, c.name]));
-  const amount = figureField({ id: 'amount', min: 1, placeholder: 'Your usual income', value: data.allowance });
+  const amount = figureField({ id: 'amount', min: 1, placeholder: 'What came in', value: data.allowance });
   const store = once(async (allowance) => {
     if (await attempt(() => call('/settings', { method: 'PATCH', body: { allowance } }))) { dialog.close(); toast('Saved.'); app.route(); }
   });
@@ -61,7 +61,7 @@ export async function openSettings(categories) {
     picture.node,
     h('div', { class: 'buttons' }, h('a', { class: 'more', href: '/contacts', onclick: () => dialog.close() }, 'Contacts, names and icons')),
     h('form', { onsubmit: (event) => { event.preventDefault(); store(amount.figure()); } },
-      field('What a month may cost, in euros', amount, 'Leave it empty to use your usual monthly income.'),
+      field('What a month may cost, in euros', amount, 'Leave it empty to use what came in, or your usual income until it is there.'),
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'))),
     ...device(),
     data.rules.length > 0 && h('details', null, h('summary', null, count(data.rules.length, 'remembered shop')),

@@ -15,7 +15,9 @@ from .prices import COINS
 
 
 def joined(value):
-    return " ".join(" ".join(map(str, value)) if isinstance(value, list) else str(value or "").split())
+    """A text, or a list of its lines, as one line."""
+    text = " ".join(map(str, value)) if isinstance(value, list) else str(value or "")
+    return " ".join(text.split())
 
 
 def row_of(entry):
@@ -24,8 +26,10 @@ def row_of(entry):
     if entry.get("credit_debit_indicator"):
         amount = -abs(amount) if entry["credit_debit_indicator"] == "DBIT" else abs(amount)
     other = entry.get("debtor_account") if amount > 0 else entry.get("creditor_account")
-    return Row(day=day, amount=amount, payee=joined(entry.get("counterparty") or entry.get("applicant_name")),
-               note=joined(entry.get("remittance_information") or entry.get("purpose")),
+    payee = joined(entry.get("counterparty") or entry.get("applicant_name"))
+    note = joined(entry.get("remittance_information") or entry.get("purpose"))
+    # Interest, tax and fees have nobody on the other side, only the bank's word for them.
+    return Row(day=day, amount=amount, payee=payee or ("" if note else joined(entry.get("posting_text"))), note=note,
                iban=joined(entry.get("applicant_iban") or other).replace(" ", ""),
                pending=(entry.get("status") or "BOOK") != "BOOK")
 

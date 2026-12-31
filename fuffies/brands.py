@@ -22,6 +22,7 @@ adobe.com adobe
 dropbox.com dropbox
 paypal.com paypal
 klarna.com klarna
+vivid.money vivid vividmoney
 ebay.com ebay kleinanzeigen=kleinanzeigen.de
 etsy.com etsy
 aliexpress.com aliexpress alibaba=alibaba.com temu=temu.com shein=shein.com
@@ -293,7 +294,7 @@ PLAIN = frozenset("""
 action ah alternate bolt booking bosch canda coop cosmos db diba dm douglas dyson ergo free gls globus hermes hm
 huk ing jet jumbo mcdonald miles mvv nike norma nordsee orange otto penny picard proton rv saturn shell sixt spar
 spiegel steam strato subway total tesla thalia toom tui ups valve visa wise wolt zara zurich db bp obi bvg rossmann
-thomann reichelt deichmann hornbach hugendubel leclerc bauhaus samsung disney
+vivid thomann reichelt deichmann hornbach hugendubel leclerc bauhaus samsung disney
 """.split())
 
 

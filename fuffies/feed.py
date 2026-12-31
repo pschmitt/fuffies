@@ -10,7 +10,7 @@ import hashlib
 import json
 import time
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -274,13 +274,14 @@ class Feed:
             if account not in ledger.positions:
                 openings[account] = self._opening(group, shown)
         known = {s["key"]: s["account"] for s in streams if s["account"] and not s["wallet"]}
-        bookings = self._bookings(ledger, fresh, known)
+        settled = self._settled(ledger, fresh, known, ibans)
+        bookings = self._bookings(ledger, fresh, known, settled)
         self._remember([row.id for _, row in fresh if not row.shown])
         latest = {}
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
         live = Live(bookings=bookings, was=links, wallets=wallets, prices=latest, openings=openings,
-                    ibans=ibans, coins=coins)
+                    ibans=ibans, coins=coins, settled={b.id for b in settled.values()})
         return Overlay(live, reports)
 
     def _remember(self, names):
@@ -370,23 +371,49 @@ class Feed:
 
     # --- making bookings ---------------------------------------------------
 
-    def _bookings(self, ledger, fresh, known):
+    @staticmethod
+    def _settled(ledger, fresh, known, ibans):
+        """{row id: ledger booking} of transfers whose other side the ledger still waits for.
+
+        An IBAN has to say so: the same amount alone proves nothing.
+        """
+        waiting = defaultdict(list)
+        for b in ledger.bookings:
+            if b.kind == "unmatched" and len(b.effect) == 1:
+                (account, amount), = b.effect.items()
+                waiting[amount].append((b, account))
+        out, used = {}, set()
+        for account, row in fresh:
+            near = [(abs((b.day - row.day).days), b.id, b) for b, a in waiting.get(-row.amount, ())
+                    if a != account and b.id not in used and abs((b.day - row.day).days) <= NEAR
+                    and (known.get(b.iban or ibans.get(b.id)) == account or known.get(row.iban) == a)]
+            if near:
+                out[row.id] = min(near)[2]
+                used.add(out[row.id].id)
+        return out
+
+    def _bookings(self, ledger, fresh, known, settled):
         """Rows as bookings; two sides of one transfer become one."""
         usual = habits(ledger)
         out, used = [], set()
         for account, row in fresh:
             if id(row) in used:
                 continue
+            if row.id in settled:
+                used.add(id(row))
+                out.append(self._arrived(account, row, settled[row.id]))
+                continue
             other = known.get(row.iban)
             if other is None or other == account:
                 twin = None
                 other = None
             else:
-                twin = next((r for a, r in fresh if a == other and id(r) not in used and r.amount == -row.amount
+                twin = next((r for a, r in fresh if a == other and id(r) not in used and r.id not in settled
+                             and r.amount == -row.amount
                              and abs((r.day - row.day).days) <= NEAR and r is not row), None)
             if other is None:
                 # The other bank gives no IBAN, but its row names this account.
-                twin_of = next(((a, r) for a, r in fresh if a != account and id(r) not in used
+                twin_of = next(((a, r) for a, r in fresh if a != account and id(r) not in used and r.id not in settled
                                 and r.amount == -row.amount and abs((r.day - row.day).days) <= NEAR
                                 and known.get(r.iban) == account), None)
                 if twin_of:
@@ -396,6 +423,18 @@ class Feed:
                 used.add(id(twin))
             out.append(self._booking(account, row, other, twin, usual, ledger))
         return out
+
+    @staticmethod
+    def _arrived(account, row, first):
+        """The other side of a booking the ledger has. Its account already counts there, so only this one moves."""
+        (other, amount), = first.effect.items()
+        shared, theirs = is_shared(account), is_shared(other)
+        own = amount if shared else row.amount
+        return replace(first, kind="transfer" if shared == theirs else "shared", splits=[],
+                       amount=abs(row.amount) if shared == theirs else own, shared=shared and theirs,
+                       accounts=[account, other] if row.amount < 0 else [other, account], pending=True,
+                       effect={account: row.amount}, id=row.id, order=10**9,
+                       was=" ".join(filter(None, (first.id, first.was))))
 
     @staticmethod
     def _booking(account, row, other, twin, usual, ledger):
