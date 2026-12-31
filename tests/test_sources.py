@@ -5,6 +5,7 @@ import os
 import threading
 import time
 from datetime import date, timedelta
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -12,6 +13,8 @@ from starlette.testclient import TestClient
 
 from fuffies.app import create_app
 from fuffies.auth import SESSION
+from fuffies.ledger import ZERO
+from fuffies.sources import Found, Row, Statement
 
 TODAY = date.today()
 IBAN = "DE89370400440532013000"
@@ -170,3 +173,29 @@ def test_token_for_programs_may_not_change_sources(start):
         answer = client.post("/api/v1/sources", json={"kind": "folder", "config": {}}, headers={
             "Authorization": f"Bearer {token}"})
         assert answer.status_code == 403
+
+
+def test_a_category_does_not_compare_everything_again(start, monkeypatch):
+    with start() as client:
+        data = client.app.state.data
+        client.get("/api/v1/accounts")
+        ran, overlay = [], data.feed.overlay
+        monkeypatch.setattr(data.feed, "overlay", lambda *a: ran.append(1) or overlay(*a))
+        data.store._write("INSERT INTO limits VALUES ('Expenses:Groceries', 100)")
+        assert client.get("/api/v1/accounts").status_code == 200 and not ran
+        number = data.feed.add_source("fints", "Bank", {})
+        data.feed.take(number, Found([Statement(IBAN, "Checking", [])]))
+        assert client.get("/api/v1/accounts").status_code == 200 and ran
+
+
+def test_accounts_that_held_nothing_ask_nothing(start):
+    with start() as client:
+        feed = client.app.state.data.feed
+        number = feed.add_source("fints", "Bank", {})
+        row = Row(TODAY, Decimal("-4.20"), "Bakery", "")
+        feed.take(number, Found([Statement("file:Joint box", "Account", [row]),
+                                 Statement(IBAN, "Empty", [], balance=ZERO),
+                                 Statement("file:x", "Only a balance", [], balance=Decimal(5))]))
+        source = next(s for s in client.get("/api/v1/sources").json()["sources"] if s["id"] == number)
+        assert [(s["name"], s["last"]) for s in source["streams"]] == [
+            ("Joint box", TODAY.isoformat()), ("Only a balance", None)]

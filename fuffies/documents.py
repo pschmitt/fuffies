@@ -905,6 +905,8 @@ def csv_statement(own, part, currency, group, about, header, alone):
     key = iban or f"file:{key}"
     key += "".join(f":{x}" for x in (part, currency if currency != "EUR" else "") if x)
     title = next((e["title"] for e in group if e["title"]), "") or (about["name"] if not own else "")
+    name = one_line(" ".join(x for x in (title, part) if x))
+    name = label(name, iban) if iban or not number else name or one_line(number)[:60]
     rows = []
     for e in group:
         payee = e["payee"] or (e["taker"] if e["amount"] < 0 else e["payer"]) or e["taker"] or e["payer"]
@@ -912,7 +914,7 @@ def csv_statement(own, part, currency, group, about, header, alone):
             rows.append(Row(e["day"], e["amount"], payee, e["note"], e["ref"],
                             "" if e["iban"] == iban else e["iban"], e["pending"]))
     return Statement(
-        key=key, name=label(" ".join(x for x in (title, part) if x), iban) if number else f"Table ({header[0]} …)",
+        key=key, name=name if number else f"Table ({header[0]} …)",
         rows=unique_refs(rows), since=since if number else None, until=until, balance=balance,
         balance_day=balance_day, currency=currency)
 

@@ -58,7 +58,7 @@ class State:
     def __init__(self, path, store, feed, logos):
         self.path, self.store, self.feed, self.logos, self.logos_seen = Path(path), store, feed, logos, 0
         self.ledger = self.views = self.stamp = None
-        self.key, self.answers = None, {}
+        self.key, self.compared, self.answers, self.hints = None, None, {}, {}
         self.overlay = Overlay(Live())
         self.lock = asyncio.Lock()
 
@@ -84,7 +84,11 @@ class State:
         if key != self.key:
             async with self.lock:
                 if key != self.key:
-                    self.overlay = await run_in_threadpool(self.feed.overlay, self.ledger)
+                    # A category or a limit changes nothing about what the sources said.
+                    compare = (self.stamp, self.feed.version, date.today())
+                    if compare != self.compared:
+                        self.overlay = await run_in_threadpool(self.feed.overlay, self.ledger)
+                        self.compared, self.hints = compare, {}
                     self.views = await run_in_threadpool(
                         Views, self.ledger, self.store.decided(), self.overlay.live, logos=self.logos)
                     self.key, self.answers = key, {}
@@ -535,8 +539,11 @@ async def sources(request):
             for t in s["streams"]:
                 t["suggest"] = None
                 if t["account"] is None and not t["wallet"]:
-                    rows = await run_in_threadpool(state.feed.rows, s["id"], t["key"])
-                    t["suggest"] = await run_in_threadpool(suggest, views.ledger, rows)
+                    hints, place = state.hints, (s["id"], t["key"])
+                    if place not in hints:
+                        rows = await run_in_threadpool(state.feed.rows, *place)
+                        hints[place] = await run_in_threadpool(suggest, views.ledger, rows)
+                    t["suggest"] = hints[place]
         return JSONResponse(answer)
     person(request)
     data = await body_of(request)

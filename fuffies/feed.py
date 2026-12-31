@@ -156,6 +156,11 @@ class Feed:
             s["spans"] = [tuple(map(date.fromisoformat, span)) for span in json.loads(s["spans"])]
         return out
 
+    def newest(self):
+        """The day of the last booking of each stream that has any: {(source, key): day}."""
+        found = self._read("SELECT source, key, max(day) FROM rows WHERE gone = 0 GROUP BY source, key")
+        return {(source, key): day for source, key, day in found}
+
     def rows(self, source, key):
         rows = self._read("SELECT id, day, amount, payee, note, ref, iban, pending, gone, shown FROM rows "
                           "WHERE source = ? AND key = ? ORDER BY day, id", source, key)
@@ -335,7 +340,7 @@ class Feed:
 
             def gap(extra, s=s, fresh=fresh, shown=tuple(shown)):
                 """The bank's balance minus ours, with these rows on top."""
-                if s["balance"] is None or account not in ledger.positions:
+                if s["balance"] is None or account not in ledger.positions or account in ledger.closed:
                     return None
                 end = s["balance_day"] or date.max
                 ours = sum((n for b, n in moves if b.day <= end), ZERO) if s["balance_day"] else ledger_total

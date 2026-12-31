@@ -199,7 +199,10 @@ class Runner:
 
     def describe(self, reports):
         """Everything the screen shows. Secrets are never part of it."""
-        streams = self.feed.streams()
+        newest = self.feed.newest()
+        # An account that never held anything is not worth a question.
+        streams = [s for s in self.feed.streams() if s["account"] is not None or s["wallet"] or s["balance"]
+                   or (s["source"], s["key"]) in newest]
         money = lambda v: None if v is None else float(v)  # noqa: E731
         out = []
         for s in self.feed.sources():
@@ -211,7 +214,10 @@ class Runner:
                 "fixed": bool(s["fixed"]), "busy": s["id"] in self.busy,
                 "renews": bool(s["memory"].get("session")), "config": {} if s["fixed"] else open_values,
                 "streams": [{
-                    "key": t["key"], "name": t["name"], "account": t["account"], "wallet": bool(t["wallet"]),
+                    "key": t["key"], "last": newest.get((s["id"], t["key"])),
+                    # Files read by an older version have no better name.
+                    "name": t["key"].removeprefix("file:")[:60] if t["name"] == "Account" else t["name"],
+                    "account": t["account"], "wallet": bool(t["wallet"]),
                     "currency": t["currency"], "balance": money(t["balance"]),
                     "balanceDay": t["balance_day"].isoformat() if t["balance_day"] else None,
                     "provisional": r.provisional if r else 0, "leftOut": r.left_out if r else 0,

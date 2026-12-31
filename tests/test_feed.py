@@ -247,3 +247,12 @@ def test_random_banks_never_show_a_booking_twice(tmp_path, seed):
         got = Counter(b.amount for b in overlay.live.bookings) + Counter(Decimal(x[1]) for x in rows)
         assert got == Counter(t[1] for t in booked), (seed, now, exported)
         assert overlay.reports[feed.bank, IBAN].difference == 0
+
+
+def test_a_closed_account_is_not_compared_with_the_bank(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(3), "-90.00", "Closing", "")])
+    take(feed, [SHOP], "70.00")
+    assert report(feed, ledger).difference is not None
+    path = tmp_path / "main.beancount"
+    path.write_text(path.read_text() + f"\n2026-06-29 close {ACCOUNT}\n")
+    assert report(feed, Ledger(path)).difference is None

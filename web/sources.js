@@ -1,5 +1,5 @@
 // Where the bookings come from: bank connections, wallets, folders and files.
-import { Away, BASE, call, cents, count, dayShort, h, number } from './lib.js';
+import { Away, BASE, call, cents, count, dayFull, dayShort, h, number } from './lib.js';
 import { app, attempt, field, head, problem, sheet, toast } from './ui.js';
 
 const ago = (seconds) => {
@@ -133,6 +133,37 @@ function verdict(stream) {
   return `${parts.join(', ')}.`;
 }
 
+// A long list, such as a folder with the files of many years: what is in use stays in sight, the rest folds up.
+const FEW = 8;
+
+function streams(source, accounts, again) {
+  const line = (stream) => h('li', null,
+    h('span', null, stream.name),
+    h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
+    h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance of ${(stream.balanceDay.slice(0, 4) === String(new Date().getFullYear()) ? dayShort : dayFull)(stream.balanceDay)}.`),
+    !!stream.difference && h('span', { class: 'small warn full' }, `The bank has ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'more' : 'less'} than your bookings add up to.`),
+    h('span', { class: 'full place' }, place(source, stream, accounts, again)));
+  const list = (some) => h('ul', { class: 'accounts' }, some.map(line));
+  const all = [...source.streams].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
+  if (all.length <= FEW) return all.length ? [list(all)] : [];
+  const recent = new Date(Date.now() - 366 * 864e5).toISOString().slice(0, 10);
+  const asks = (s) => s.account === null && !s.wallet;
+  const open = all.filter((s) => asks(s) && (s.last || '') < recent);
+  const live = all.filter((s) => !open.includes(s) && s.account !== '' && (s.wallet || s.difference || s.provisional || (s.last || '') >= recent))
+    .sort((a, b) => asks(b) - asks(a));
+  const rest = all.filter((s) => !open.includes(s) && !live.includes(s));
+  const folded = (title, some, ...more) => some.length > 0 && h('details', null, h('summary', null, title), ...more, list(some));
+  const out = async () => {
+    if (!confirm(`Leave out ${count(open.length, 'account')}? You can still change each of them later.`)) return;
+    const ok = await attempt(async () => { for (const s of open) await call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: s.key, account: '' } }); return true; });
+    if (ok) again();
+  };
+  return [live.length > 0 && list(live),
+    open.length > 0 && folded(`${count(open.length, 'earlier account')} Fuffies could not place`, open,
+      h('p', { class: 'small quiet' }, 'Their bookings are not shown until you say which account it is.'), h('button', { class: 'more', onclick: out }, 'Leave them all out')),
+    folded(`${count(rest.length, 'earlier account')}`, rest)];
+}
+
 function card(source, kind, accounts, again) {
   const state = source.busy ? 'Fetching now' : source.ran ? `Last fetched ${ago(source.ran)}` : 'Not fetched yet';
   const files = source.kind === 'files';
@@ -145,12 +176,7 @@ function card(source, kind, accounts, again) {
     source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
     source.state === 'ok' && source.message && h('p', { class: 'small' }, source.message),
     source.question && !source.busy && question(source, again),
-    source.streams.length > 0 && h('ul', { class: 'accounts' }, source.streams.map((stream) => h('li', null,
-      h('span', null, stream.name),
-      h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
-      h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance of ${dayShort(stream.balanceDay)}.`),
-      !!stream.difference && h('span', { class: 'small warn full' }, `The bank has ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'more' : 'less'} than your bookings add up to.`),
-      h('span', { class: 'full place' }, place(source, stream, accounts, again))))));
+    ...streams(source, accounts, again));
 }
 
 // --- the page --------------------------------------------------------------
@@ -177,6 +203,8 @@ export async function sourcesView(main, current) {
     const typing = main.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
     if (now !== last && !(typing && last)) {
       last = now;
+      const folds = () => [...main.querySelectorAll('.source')].flatMap((n, i) => [...n.querySelectorAll('details')].map((d, k) => [`${i}-${k}`, d]));
+      const unfolded = new Set(folds().filter(([, d]) => d.open).map(([id]) => id));
       app.attention();
       const kinds = Object.fromEntries(data.kinds.map((k) => [k.kind, k]));
       const order = { asks: 0, failed: 1 };
@@ -187,6 +215,7 @@ export async function sourcesView(main, current) {
           h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, 'Connect a bank or wallet')),
         uploads.enabled && drop(uploads, again) || '',
         ...list.map((s) => card(s, kinds[s.kind], accounts, again)));
+      for (const [id, d] of folds()) if (unfolded.has(id)) d.open = true;  // a new answer must not close what you read
     }
     const busy = data.sources.some((s) => s.busy) || uploads.files.some((f) => f.state === 'waiting');
     timer = setTimeout(again, busy ? 1500 : 30000);
