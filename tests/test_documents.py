@@ -503,6 +503,19 @@ def test_folder_waits_when_the_ai_is_away(tmp_path):
     assert len(look(tmp_path, memory, reader=model.reader())[0].statements) == 1
 
 
+def test_a_document_the_ai_refuses_does_not_stop_the_others(tmp_path):
+    (tmp_path / "book.pdf").write_bytes(pdf(LINES))
+    os.utime(tmp_path / "book.pdf", (10**9, 10**9))
+    model = Model(400, 400, "yes")  # it answers, but not to this document
+    found, memory = look(tmp_path, {}, reader=model.reader())
+    assert found.note == "book.pdf could not be read: it is too much for the AI."
+    assert look(tmp_path, memory, reader=model.reader())[0].note == "" and not model.answers
+    model = Model(400, 400, 400)  # it answers to nothing: the settings are wrong
+    with pytest.raises(Failed, match="error 400") as error:
+        model.reader().read("text")
+    assert error.value.again
+
+
 def run_watch(folder, change, **options):
     stop, called = threading.Event(), threading.Event()
     thread = threading.Thread(target=watch, args=([folder], lambda _: called.set(), stop), kwargs=options)

@@ -79,10 +79,17 @@ class Reader:
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         try:
             with httpx.Client(timeout=httpx.Timeout(600, connect=20), transport=self.transport) as client:
-                answer = client.post(f"{self.url}/chat/completions", json=body, headers=headers)
+                def post(body):
+                    return client.post(f"{self.url}/chat/completions", json=body, headers=headers)
+                answer = post(body)
                 if answer.status_code == 400:  # some servers or models do not know these two
                     del body["response_format"], body["temperature"]
-                    answer = client.post(f"{self.url}/chat/completions", json=body, headers=headers)
+                    answer = post(body)
+                if answer.status_code in (400, 413, 422):
+                    # Too many pages or too much text for it, or is something wrong with the server's settings?
+                    hello = [{"role": "user", "content": "Answer with the word yes."}]
+                    if post({"model": self.model, "messages": hello}).status_code == 200:
+                        raise Failed("it is too much for the AI")
         except httpx.HTTPError:
             raise Away("the AI does not answer") from None
         if answer.status_code in (401, 403):
