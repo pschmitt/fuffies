@@ -678,7 +678,7 @@ async def health(request):
 
 async def health_of_sources(request):
     """For monitoring, without a sign-in: only how many, never which bank."""
-    count = len(request.app.state.runner.troubles())
+    count = sum(not t["first"] for t in request.app.state.runner.troubles())  # one that never ran is no failure
     return JSONResponse({"ok": not count, "troubles": count}, status_code=503 if count else 200)
 
 

@@ -99,6 +99,8 @@ itself, because other machines of a mesh do not know the token. If browser-daemo
 has no free browser, or needs this one for something else, Fuffies tries again
 after half an hour.
 
+- **First time.** A source from the configuration waits until you select **Sign in
+  now** on the Data sources page, because the bank may want a code or an approval.
 - **Sign-in.** The password is typed only on the bank's own address and is in no
   log. A password the bank has refused is not sent again until you change the
   settings.

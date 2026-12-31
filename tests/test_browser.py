@@ -22,7 +22,7 @@ import pytest
 from fuffies.app import Problem, config_from
 from fuffies.feed import Feed
 from fuffies.runner import KINDS, Runner
-from fuffies.sources import Busy, Failed, NeedsYou
+from fuffies.sources import Busy, Failed, Found, NeedsYou
 from fuffies.sources.browser import SCRIPT, Browser
 from fuffies.sources.recipes import RECIPES, Recipe
 from fuffies.store import Store
@@ -380,6 +380,32 @@ def test_a_restart_is_no_reason_to_sign_in(tmp_path):
     assert first["due"] == 0
     feed.change_source(first["id"], due=9e9)
     assert start()["due"] == 9e9
+
+
+
+def test_the_first_sign_in_waits_for_a_person(tmp_path):
+    """A source of the configuration file starts with the app, when perhaps nobody is there."""
+    visits = []
+
+    class Bank(Browser):
+        def fetch(self, since, answer=None):
+            visits.append(answer)
+            return Found()
+
+    runner = Runner.__new__(Runner)
+    runner.feed, runner.kinds, runner.declared = Feed(Store(tmp_path / "db")), {"browser": Bank}, {}
+    runner.reader = runner.vault = runner.address = None
+    runner.take = lambda number, found: None
+    runner.declare({"source": [{"kind": "browser", "name": "PayPal"}]})
+    number = next(s["id"] for s in runner.feed.sources() if s["kind"] == "browser")
+    asyncio.run(runner.run(number))
+    source = runner.feed.source(number)
+    assert source["state"] == "asks" and "PayPal is ready" in source["question"]["text"] and not visits
+    assert runner.troubles()[0]["first"]
+    asyncio.run(runner.run(number, ""))
+    assert runner.feed.source(number)["state"] == "ok" and runner.troubles() == []
+    asyncio.run(runner.run(number))  # from then on by itself
+    assert visits == ["", None]
 
 
 def test_recipes():

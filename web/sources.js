@@ -98,7 +98,7 @@ function question(source, again) {
     return h('form', { class: 'ask', onsubmit: (event) => { event.preventDefault(); answer(code.value); } }, field(ask.text, code), h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Submit'), look));
   }
   return h('div', { class: 'ask' }, h('p', null, ask.text),
-    h('div', { class: 'buttons' }, look, h('button', { class: 'go', onclick: () => answer('') }, look ? 'Done' : 'I’ve approved it')));
+    h('div', { class: 'buttons' }, look, h('button', { class: 'go', onclick: () => answer('') }, ask.kind === 'first' ? 'Sign in now' : look ? 'Done' : 'I’ve approved it')));
 }
 
 function place(source, stream, accounts, again) {

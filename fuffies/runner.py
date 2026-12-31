@@ -145,6 +145,10 @@ class Runner:
         self.feed.change_source(number, ran=time.time(), due=time.time() + kind.every * 60)
         memory = source["memory"]
         try:
+            if answer is None and source["fixed"] and source["good"] is None and getattr(kind, "rare", False):
+                # Nobody may be there right after an installation, and banks want one at the first sign-in.
+                raise NeedsYou(f"{source['name']} is ready for its first sign-in. The bank may ask for a code or an "
+                               "approval, so have your phone at hand.", kind="first")
             config = self.config_of(source)
             if any(isinstance(value, Entry) for value in config.values()):
                 if not self.vault:
@@ -230,7 +234,7 @@ class Runner:
                 text = "Updates have stopped."
             if text:
                 out.append({"id": s["id"], "name": s["name"], "text": text, "asks": s["state"] == "asks",
-                            "since": s["good"]})
+                            "first": s["state"] == "asks" and s["question"]["kind"] == "first", "since": s["good"]})
         return out
 
     def describe(self, reports):
