@@ -94,6 +94,10 @@ class Feed:
         self.store, self.version = store, 0
         with store.lock:
             store.db.executescript(SCHEMA)
+            if "good" not in [column[1] for column in store.db.execute("PRAGMA table_info(sources)")]:
+                store.db.execute("ALTER TABLE sources ADD COLUMN good REAL")
+                store.db.execute("ALTER TABLE sources ADD COLUMN missing TEXT NOT NULL DEFAULT ''")
+                store.db.execute("UPDATE sources SET good = ran WHERE state = 'ok'")
 
     def _read(self, sql, *args):
         return self.store._read(sql, *args)
@@ -104,7 +108,8 @@ class Feed:
     # --- sources -----------------------------------------------------------
 
     def sources(self):
-        names = ("id", "kind", "name", "config", "memory", "fixed", "state", "message", "question", "ran", "due")
+        names = ("id", "kind", "name", "config", "memory", "fixed", "state", "message", "question", "ran", "due",
+                 "good", "missing")
         rows = self._read(f"SELECT {', '.join(names)} FROM sources ORDER BY id")  # noqa: S608
         out = [dict(zip(names, row, strict=True)) for row in rows]
         for s in out:

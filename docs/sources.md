@@ -25,6 +25,20 @@ Fuffies does not guess silently which account of the ledger a list belongs to.
 It matches clear cases by their bookings and asks for the others. Nothing of an
 account shows up before that is settled. **Leave it out** ignores one.
 
+## When something stops working
+
+A banner on every page names a source that needs you, for example to approve a
+sign-in, or that has not worked for six hours. Shorter failures only show on the
+Sources page, as banks are often away at night. An account that is missing while
+the rest of its source still answers counts too.
+
+For monitoring, `/healthz/sources` answers 200, or 503 when there is such a
+source. It needs no sign-in and says how many there are, not which:
+
+```json
+{"ok": false, "troubles": 1}
+```
+
 ## Files
 
 Add files on the Sources page, share them with the installed app, or `POST` them

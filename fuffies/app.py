@@ -557,9 +557,9 @@ async def sources(request):
 
 
 async def attention(request):
-    """How many sources need the user or do not work."""
-    states = [s["state"] for s in request.app.state.data.feed.sources()]
-    return JSONResponse({"count": sum(s in ("asks", "failed") for s in states), "asks": states.count("asks")})
+    """The sources that need the user or have not worked for some hours."""
+    troubles = request.app.state.runner.troubles()
+    return JSONResponse({"count": len(troubles), "asks": sum(t["asks"] for t in troubles), "troubles": troubles})
 
 
 async def change_source(request):
@@ -576,7 +576,7 @@ async def change_source(request):
     # Corrected values deserve a new try, also after the bank refused the old ones.
     memory = {k: v for k, v in source["memory"].items() if k != "refused"}
     state.feed.change_source(source["id"], name=name, config=config, memory=memory, state="new", message="",
-                             question=None)
+                             question=None, missing="", good=None)
     runner.start(source["id"])
     return Response(status_code=204)
 
@@ -674,6 +674,12 @@ async def me(request):
 async def health(request):
     ledger = request.app.state.data.ledger
     return JSONResponse({"ok": bool(ledger and not ledger.errors)}, status_code=200 if ledger else 503)
+
+
+async def health_of_sources(request):
+    """For monitoring, without a sign-in: only how many, never which bank."""
+    count = len(request.app.state.runner.troubles())
+    return JSONResponse({"ok": not count, "troubles": count}, status_code=503 if count else 200)
 
 
 # --- sign-in ---------------------------------------------------------------
@@ -889,6 +895,7 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/openapi.json", lambda r: JSONResponse(document(api, SHARED_CATEGORY))),
         Route(f"{api}/logout", logout, methods=["POST"]),
         Route("/healthz", health),
+        Route("/healthz/sources", health_of_sources),
         Route("/auth/login", login),
         Route("/auth/callback", callback),
         Route("/s/{version}/{name:path}", static),

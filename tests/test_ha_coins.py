@@ -12,7 +12,7 @@ def wallet(balance, payments):
     notes = []
     state = {"state": balance, "attributes": {
         "friendly_name": "Coins", "unit_of_measurement": "XMR", "transactions": payments}}
-    return HomeAssistant.wallet(None, "sensor.coins", state, notes), notes
+    return HomeAssistant.wallet(None, "sensor.coins", state, notes, notes), notes
 
 
 def test_all_payments_listed():

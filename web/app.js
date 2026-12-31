@@ -2,7 +2,7 @@ import { icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
   Away, BASE, here, inside, SignedOut,
-  asset, call, cents, count, dayFull, dayName, h, load, monthName, signed,
+  asset, call, cents, count, dayFull, dayName, h, load, local, monthName, signed,
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
 import { find } from './find.js';
@@ -39,7 +39,7 @@ function frame() {
       h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
-    note, main);
+    note, trouble, main);
   mind();
 }
 
@@ -98,10 +98,31 @@ async function connect() {
   await route();
 }
 
-/** A dot on the sources button while something there needs the user. */
+/** Says on every screen what does not come in by itself any more. */
+const trouble = h('div', { class: 'trouble', role: 'status', hidden: true });
+let told = '[]';
+const placeTrouble = () => { trouble.hidden = told === '[]' || sessionStorage.getItem('hushed') === told || here() === '/sources'; };
+
+function warn(troubles) {
+  const what = JSON.stringify(troubles.map((t) => [t.id, t.text]));
+  if (told === what) return;
+  told = what;
+  placeTrouble();
+  const [first] = troubles;
+  if (!first) { trouble.replaceChildren(); return; }
+  const since = first.since ? ` Last fetched ${new Date(first.since * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : '';
+  trouble.replaceChildren(
+    h('p', null, h('strong', null, troubles.length > 1 ? `${troubles.length} sources need a look. ` : first.asks ? `${first.name} needs you. ` : `${first.name} does not work. `),
+      troubles.length > 1 ? troubles.map((t) => t.name).join(', ') : `${first.text}${first.asks ? '' : since}`),
+    h('a', { class: 'more', href: '/sources' }, 'Show'),
+    h('button', { class: 'icon', 'aria-label': 'Hide this for now', title: 'Hide this for now', art: icons.close, onclick: () => { sessionStorage.setItem('hushed', what); placeTrouble(); } }));
+}
+
+/** The banner, and a dot on the sources button, while something there needs the user. */
 async function attention() {
   try {
-    const { count: open } = await call('/sources/attention');
+    const { count: open, troubles = [] } = await call('/sources/attention');
+    if (!local.away) warn(troubles);
     const button = document.querySelector('.bar [href$="/sources"]'); if (!button) return;
     const name = `Where bookings come from${open ? `, ${count(open, 'thing needs', 'things need')} you` : ''}`;
     button.classList.toggle('dot', open > 0); button.title = name; button.setAttribute('aria-label', name);
@@ -373,7 +394,7 @@ let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; requestAnimationFrame(() => redraw?.()); } });
 
 async function route() {
-  visit += 1; redraw = null;
+  visit += 1; redraw = null; placeTrouble();
   const mine = visit;
   const params = new URLSearchParams(location.search);
   if (params.get('signin') === 'failed') { door(true); return; }

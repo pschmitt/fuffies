@@ -130,7 +130,7 @@ def document(base, shared_category):
                 **path("Where bookings come from, and how each account compares with the ledger"),
                 **path("Connect a source", method="post", body={
                     "kind": {"type": "string"}, "name": {"type": "string"}, "config": {"type": "object"}})},
-            "/sources/attention": path("How many sources need you or do not work"),
+            "/sources/attention": path("The sources that need you or have not worked for six hours"),
             "/sources/{id}": {**path("Change a source; an empty secret keeps the old one", number, method="put", body={
                 "name": {"type": "string"}, "config": {"type": "object"}}),
                 **path("Remove a source", number, method="delete")},

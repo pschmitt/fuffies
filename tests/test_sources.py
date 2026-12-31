@@ -14,6 +14,7 @@ from starlette.testclient import TestClient
 from fuffies.app import create_app
 from fuffies.auth import SESSION
 from fuffies.ledger import ZERO
+from fuffies.runner import PATIENCE
 from fuffies.sources import Found, Row, Statement
 
 TODAY = date.today()
@@ -108,6 +109,39 @@ def test_home_assistant_from_the_form_to_the_balance(start, assistant):
         assert client.get("/api/v1/sources/attention").json()["count"] == 1
         assert client.delete(f"/api/v1/sources/{number}").status_code == 204
         assert balance(client) == 100
+
+
+def test_only_lasting_trouble_is_told(start, assistant, monkeypatch):
+    with start() as client:
+        runner = client.app.state.runner
+        config = {"url": assistant, "token": "secret-token", "entities": "sensor.checking"}
+        number = client.post("/api/v1/sources", json={"kind": "homeassistant", "config": config}).json()["id"]
+
+        def run(expected):
+            client.post(f"/api/v1/sources/{number}/run")
+            return until(client, lambda d: any(s["id"] == number and not s["busy"] and expected in s["message"]
+                                               for s in d["sources"]))
+        until(client, lambda d: any(s["id"] == number and s["state"] == "ok" for s in d["sources"]))
+        assert client.get("/healthz/sources").json() == {"ok": True, "troubles": 0}
+        # The account goes away while the rest still answers: told, but only after some hours.
+        with monkeypatch.context() as patch:
+            patch.setitem(STATES, "sensor.checking", {"state": "unavailable", "attributes": {}})
+            run("unavailable")
+        assert runner.troubles() == []
+        later = time.time() + PATIENCE + 60
+        assert [(t["id"], t["text"]) for t in runner.troubles(later)] == [(number, "sensor.checking is unavailable.")]
+        runner.feed.change_source(number, good=time.time() - PATIENCE - 60)
+        told = client.get("/api/v1/sources/attention").json()
+        assert told["count"] == 1 and told["troubles"][0]["name"] == "Home Assistant"
+        open_to_all = client.get("/healthz/sources", headers={"Cookie": ""})
+        assert open_to_all.status_code == 503 and open_to_all.json() == {"ok": False, "troubles": 1}
+        run("")
+        until(client, lambda d: not runner.troubles())
+        # A source that waits for the user is told at once, one that stopped running after a while.
+        runner.feed.change_source(number, state="asks", question={"text": "Approve it.", "kind": "confirm"})
+        assert runner.troubles()[0]["asks"] is True
+        runner.feed.change_source(number, state="ok", question=None)
+        assert runner.troubles() == [] and runner.troubles(time.time() + 86400)[0]["text"].startswith("It does not run")
 
 
 def test_source_of_the_configuration_file(start, assistant, tmp_path, monkeypatch):

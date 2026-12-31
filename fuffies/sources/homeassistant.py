@@ -59,7 +59,7 @@ class HomeAssistant(Source):
     )
 
     def fetch(self, since, answer=None):
-        found, notes = Found(), []
+        found, notes, missing = Found(), [], []
         with httpx.Client(base_url=self.config["url"].rstrip("/"), timeout=30,
                           headers={"Authorization": f"Bearer {self.config['token']}"}) as client:
             for line in filter(str.strip, self.config["entities"].splitlines()):
@@ -71,30 +71,31 @@ class HomeAssistant(Source):
                 if answer.status_code == 401:
                     raise Failed("Home Assistant refuses the access token.")
                 if answer.status_code == 404:
-                    notes.append(f"There is no {entity}.")
+                    missing.append(f"There is no {entity}.")
                     continue
                 answer.raise_for_status()
                 state = answer.json()
                 if (state.get("attributes") or {}).get("unit_of_measurement") in COINS:
-                    wallet = self.wallet(entity, state, notes)
+                    wallet = self.wallet(entity, state, notes, missing)
                     if wallet:
                         wallet.account = account
                         found.wallets.append(wallet)
                     continue
-                statement = self.statement(entity, state, notes)
+                statement = self.statement(entity, state, notes, missing)
                 if statement:
                     statement.account = account
                     found.statements.append(statement)
-        found.note = " ".join(notes)
+        found.missing = " ".join(missing)
+        found.note = " ".join([*missing, *notes])
         return found
 
-    def wallet(self, entity, state, notes):
+    def wallet(self, entity, state, notes, missing):
         attributes = state["attributes"]
         name = attributes.get("friendly_name") or entity
         try:
             units = Decimal(str(state["state"]))
         except InvalidOperation:
-            notes.append(f"{name} is {state['state']}.")
+            missing.append(f"{name} is {state['state']}.")
             return None
         try:
             rows = [r for r in map(coin_row, attributes.get("transactions") or []) if r and r.amount]
@@ -107,13 +108,13 @@ class HomeAssistant(Source):
             rows = [r for r in rows if r.day > oldest]
         return Wallet(key=entity, name=name, currency=attributes["unit_of_measurement"], units=units, rows=rows)
 
-    def statement(self, entity, state, notes):
+    def statement(self, entity, state, notes, missing):
         attributes = state.get("attributes", {})
         name = attributes.get("friendly_name") or entity
         try:
             balance = Decimal(str(state["state"]))
         except InvalidOperation:
-            notes.append(f"{name} is {state['state']}.")
+            missing.append(f"{name} is {state['state']}.")
             return None
         listed = attributes.get("transactions")
         try:
@@ -121,6 +122,8 @@ class HomeAssistant(Source):
         except (ValueError, KeyError, InvalidOperation):
             notes.append(f"{name} lists a booking without a day or an amount.")
             return None
+        if attributes.get("stale"):
+            missing.append(f"Home Assistant could not fetch {name}.")
         left = attributes.get("consent_days_remaining")
         if isinstance(left, int | float) and left < 14:
             notes.append(f"The consent for {name} ends in {left:.0f} days.")

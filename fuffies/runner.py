@@ -24,6 +24,7 @@ KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "H
          "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
+PATIENCE = 6 * 3600  # banks are often away for some hours at night: seconds without a good run before it is a trouble
 
 
 def kinds():
@@ -141,7 +142,9 @@ class Runner:
             worker = kind(self.config_of(source), memory)
             found = await run_in_threadpool(worker.fetch, date.today() - BACK, answer)
             await run_in_threadpool(self.take, number, found)
-            self.feed.change_source(number, state="ok", message=found.note, question=None, memory=memory)
+            good = {} if found.missing else {"good": time.time()}
+            self.feed.change_source(number, state="ok", message=found.note, missing=found.missing, question=None,
+                                    memory=memory, **good)
         except NeedsYou as need:
             question = {"text": need.question, "kind": need.kind, "link": need.link}
             self.feed.change_source(number, state="asks", message="", question=question, memory=memory)
@@ -197,6 +200,26 @@ class Runner:
             await run_in_threadpool(self.inbox.finish, file, state, message)
 
     # --- for the interface -------------------------------------------------
+
+    def troubles(self, now=None):
+        """The sources that need the user, or that brought nothing for longer than a bank is usually away."""
+        now, out = now or time.time(), []
+        for s in self.feed.sources():
+            kind = self.kinds.get(s["kind"])
+            if kind is None or s["kind"] == FILES:
+                continue
+            text, every = None, kind.every * 60
+            if s["state"] == "asks":
+                text = s["question"]["text"]
+            elif s["state"] == "failed" or s["missing"]:
+                if s["good"] is None or now - s["good"] >= max(PATIENCE, every):
+                    text = s["message"] if s["state"] == "failed" else s["missing"]
+            elif s["ran"] and now - s["ran"] >= PATIENCE + 2 * every:
+                text = "It does not run any more."
+            if text:
+                out.append({"id": s["id"], "name": s["name"], "text": text, "asks": s["state"] == "asks",
+                            "since": s["good"]})
+        return out
 
     def describe(self, reports):
         """Everything the screen shows. Secrets are never part of it."""
