@@ -20,6 +20,7 @@ log = logging.getLogger("fuffies")
 SETTLED = 5  # seconds a file must be left alone before it counts as complete
 SCAN = 300  # seconds between two scans; folders on a network send no events
 PDFS = 15  # read by the AI in one run, the rest follows in the next
+LONG = 300  # seconds after which a run starts no other PDF: what was read is only kept at its end
 
 
 class Folder(Source):
@@ -44,7 +45,7 @@ class Folder(Source):
             raise Failed("Cannot read the folder. Check that it exists and that Fuffies has access.") from None
         shelf, ai = Shelf(self.memory), self.config.get("reader")
         files, seen, problems, new, pdfs, later = self.memory.setdefault("files", {}), {}, [], 0, 0, 0
-        away = ""
+        away, began = "", time.monotonic()
         for name, info in names:
             mark = [info.st_size, info.st_mtime_ns]
             known = files.get(name)
@@ -73,7 +74,7 @@ class Folder(Source):
             digest = shelf.digest(content)
             if not shelf.has(digest, ai):
                 if content.startswith(b"%PDF") and ai:
-                    if pdfs == PDFS or away:
+                    if pdfs == PDFS or away or (pdfs and time.monotonic() - began > LONG):
                         later += 1
                         continue
                     pdfs += 1

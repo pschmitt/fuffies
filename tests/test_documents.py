@@ -504,6 +504,17 @@ def test_folder_waits_when_the_ai_is_away(tmp_path):
     assert len(look(tmp_path, memory, reader=model.reader())[0].statements) == 1
 
 
+def test_a_long_run_ends_early_and_keeps_what_it_read(tmp_path, monkeypatch):
+    monkeypatch.setattr("fuffies.sources.folder.LONG", -1)
+    put(tmp_path / "a.pdf", pdf(LINES))
+    put(tmp_path / "b.pdf", pdf([*LINES, "Page 1"]))
+    model = Model(said(), said())
+    found, memory = look(tmp_path, {}, reader=model.reader())
+    assert "1 more file will be read" in found.note and len(model.answers) == 1
+    found, _ = look(tmp_path, memory, reader=model.reader())
+    assert "will be read" not in found.note and not model.answers
+
+
 def test_a_document_the_ai_refuses_does_not_stop_the_others(tmp_path):
     (tmp_path / "book.pdf").write_bytes(pdf(LINES))
     os.utime(tmp_path / "book.pdf", (10**9, 10**9))
