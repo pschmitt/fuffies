@@ -105,7 +105,56 @@ with your bank password.
 }
 ```
 
-### The login from an rbw vault
+## BoursoBank and LCL
+
+[Woob](https://woob.tech) uses the websites of French banks like a customer does.
+Fuffies can start it once a day to read checking, savings and deposit accounts at
+**BoursoBank** and **LCL**. This has only been tested with an invented bank so far, not with
+a real account. If Enable Banking reaches your bank, prefer that: it is an official
+interface, while a website can change any day.
+
+Woob is a program of its own (LGPL) and not part of Fuffies. The NixOS module adds
+it when you ask for it:
+
+```nix
+services.fuffies = {
+  woob.enable = true;
+  sources = [
+    {
+      kind = "woob";
+      name = "LCL";
+      bank = "lcl"; # or boursorama
+      user = "1234567890";
+      password.file = "/run/secrets/lcl";
+      proxy = "socks5h://192.0.2.1:1080"; # optional
+    }
+  ];
+};
+```
+
+Elsewhere, set `FUFFIES_WOOB` to a folder with two things in it: `bin/python`, a
+Python environment with `woob` (and `pysocks` for a SOCKS proxy), and `modules/`,
+the folder of that name from Woob's source code. Without `FUFFIES_WOOB` this kind of source
+is not offered.
+
+- **Sign-in.** The login goes to Woob's process directly, never through a command line,
+  the environment or a log. A login the bank has rejected is not sent again until
+  you change the settings.
+- **Approvals.** BoursoBank may ask for a code or an approval in its app; the Data
+  sources page then asks you. The answer has to come within ten minutes, otherwise the
+  bank is asked for a new one. Woob cannot do LCL's strong authentication: Fuffies
+  asks you to sign in on LCL's website once and then continue.
+- **Session.** Woob's session is kept in the database of Fuffies, so that the bank does
+  not need an approval each day. Protect that file like a password.
+- **Cards.** A card with deferred debit shows up as the monthly sum on its account.
+- **History.** The first run goes back 180 days at BoursoBank and 400 at LCL, later
+  ones 60 days.
+- **Proxy.** With `proxy` set, a request that would not go through it is refused.
+- **Updates.** Woob normally downloads its bank modules and updates them by itself.
+  Here it never does: it uses the modules in that folder, which the Nix package pins to
+  one commit. When a bank changes its website, update Fuffies, or that folder.
+
+## The login from an rbw vault
 
 Instead of a file, a declared source can take its login from
 [rbw](https://github.com/pschmitt/rbw)'s
@@ -160,6 +209,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |
 | `browser` | the export on a bank's website, through a browser-daemon |
+| `woob` | accounts at BoursoBank or LCL, through [Woob](https://woob.tech), if it is installed |
 | `bitcoin` | addresses and extended public keys, through an Esplora server |
 | `monero` | a wallet behind `monero-wallet-rpc` |
 | `coinbase` | balances, with a read-only API key |

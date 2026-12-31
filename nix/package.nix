@@ -52,7 +52,7 @@ runCommand "fuffies-0.1.0"
       makeWrapper
       nodejs-slim # the tests run web/loan.js
     ];
-    passthru = { inherit requirements; };
+    passthru = { inherit requirements source testPython; };
     meta = {
       description = "Personal finance app on top of a Beancount ledger";
       homepage = "https://github.com/pschmitt/fuffies";

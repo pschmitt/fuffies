@@ -22,17 +22,19 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           fuffies = pkgs.callPackage ./nix/package.nix { };
+          woob = pkgs.callPackage ./nix/woob.nix { };
         in
         {
           packages = {
             default = fuffies;
-            inherit fuffies;
+            inherit fuffies woob;
             docker = pkgs.callPackage ./nix/container.nix { inherit fuffies; };
           };
 
           # The package build runs the tests.
           checks = {
             inherit fuffies;
+            woob = pkgs.callPackage ./nix/woob-check.nix { inherit fuffies woob; };
             module = import ./nix/module-check.nix {
               inherit nixpkgs system;
               module = self.nixosModules.default;
@@ -66,12 +68,15 @@
         { lib, pkgs, ... }:
         {
           imports = [ ./nix/module.nix ];
-          services.fuffies.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          services.fuffies = {
+            package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            woob.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.woob;
+          };
         };
 
       hydraJobs = nixpkgs.lib.genAttrs systems (system: {
         packages = self.packages.${system};
-        inherit (self.checks.${system}) module;
+        inherit (self.checks.${system}) module woob;
       });
     };
 }

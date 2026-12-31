@@ -41,6 +41,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 - **Bank websites**: for banks with nothing but a website, a browser of your
   [browser-daemon](https://github.com/pschmitt/browser-daemon) signs in once a
   day and fetches the export. So far for PayPal and Trade Republic, both untested.
+- **BoursoBank and LCL**: optionally through [Woob](https://woob.tech), which signs
+  in to their websites once a day. Not tried with a real account yet.
 - **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
   without counting anything twice. A PDF counts only if its transactions add up to
   its balances; an AI of your choice can help with scans.

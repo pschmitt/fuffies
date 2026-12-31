@@ -158,6 +158,14 @@ in
       };
     };
 
+    woob = {
+      enable = lib.mkEnableOption "BoursoBank and LCL through Woob (LGPL), as sources of the kind `woob`";
+      package = mkOption {
+        type = types.package;
+        description = "Woob's Python as `bin/python` and its bank modules in `modules/`.";
+      };
+    };
+
     oidc = {
       issuer = mkOption {
         type = types.str;
@@ -177,6 +185,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.woob.enable || !lib.any (source: source.kind or "" == "woob") cfg.sources;
+        message = "services.fuffies.sources has a source of the kind woob: set services.fuffies.woob.enable.";
+      }
+    ];
+
     users = lib.mkIf (cfg.user == "fuffies") {
       users.fuffies = {
         isSystemUser = true;
@@ -208,6 +223,7 @@ in
       }
       // lib.mapAttrs' (name: _: lib.nameValuePair "FUFFIES_${name}_FILE" "%d/${name}") logos
       // lib.optionalAttrs (cfg.inbox != null) { FUFFIES_INBOX = cfg.inbox; }
+      // lib.optionalAttrs cfg.woob.enable { FUFFIES_WOOB = cfg.woob.package; }
       // lib.optionalAttrs (cfg.folders != [ ]) {
         FUFFIES_FOLDERS = lib.concatStringsSep ":" cfg.folders;
       }

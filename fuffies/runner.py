@@ -21,8 +21,8 @@ log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "HomeAssistant", "folder": "Folder",
-         "mail": "Mail", "bichon": "Bichon", "browser": "Browser", "bitcoin": "Bitcoin", "monero": "Monero",
-         "coinbase": "Coinbase", "prices": "Prices"}
+         "mail": "Mail", "bichon": "Bichon", "browser": "Browser", "woob": "Woob", "bitcoin": "Bitcoin",
+         "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
 LOCKED = 15  # minutes until the next look at a vault that was locked
