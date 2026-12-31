@@ -40,5 +40,18 @@ configuration:
       brandfetch_id:
         name: Client-ID von Brandfetch
         description: Zeigt und findet Logos.
+  ai:
+    name: KI für PDF-Auszüge
+    description: Liest Kontoauszüge im PDF-Format und bekommt ihren ganzen Text. Ohne Adresse werden PDF-Dateien abgelehnt.
+    fields:
+      url:
+        name: Adresse
+        description: Server mit OpenAI-kompatibler Schnittstelle, etwa http://192.0.2.10:11434/v1.
+      model:
+        name: Modell
+        description: Name des Modells auf diesem Server.
+      key:
+        name: Schlüssel
+        description: Nur wenn der Server einen verlangt.
 network:
   5050/tcp: Direkter Zugriff mit OpenID Connect, hinter einem Reverse-Proxy mit TLS

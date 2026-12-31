@@ -98,7 +98,7 @@ def home_assistant(env):
     folders = [app_path(folder, "folders", ("/share", "/media", "/config")) for folder in options.get("folders") or []]
     env["FUFFIES_FOLDERS"] = ":".join(folders)
     token = env.pop("SUPERVISOR_TOKEN", None)
-    sources = own_sources(options.get("sensors") or [], folders, token)
+    sources = own_sources(options.get("sensors") or [], folders, token) + own_ai(options.get("ai") or {})
     if sources:
         env["FUFFIES_SOURCES"] = private_file("sources.toml", sources)
 
@@ -114,6 +114,16 @@ def own_sources(sensors, folders, token):
                   f"token = {{ file = {secret} }}", f"entities = {text(list(sensors))}"]
     for folder in folders:
         lines += ["[[source]]", 'kind = "folder"', f"name = {text(folder)}", f"path = {text(folder)}"]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def own_ai(ai):
+    """The AI that reads PDF statements. Without an address there is none."""
+    if not ai.get("url"):
+        return ""
+    lines = ["[ai]", f"url = {json.dumps(ai['url'])}", f"model = {json.dumps(ai.get('model') or '')}"]
+    if ai.get("key"):
+        lines.append(f"key = {{ file = {json.dumps(private_file('ai', ai['key']))} }}")
     return "".join(f"{line}\n" for line in lines)
 
 

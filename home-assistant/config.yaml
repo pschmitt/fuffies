@@ -42,6 +42,10 @@ options:
     logo_dev_key: ""
     logo_dev_secret: ""
     brandfetch_id: ""
+  ai:
+    url: ""
+    model: ""
+    key: ""
 schema:
   ledger: str
   inbox: str?
@@ -59,3 +63,7 @@ schema:
     logo_dev_key: password?
     logo_dev_secret: password?
     brandfetch_id: password?
+  ai:
+    url: str?
+    model: str?
+    key: password?

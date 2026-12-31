@@ -40,5 +40,18 @@ configuration:
       brandfetch_id:
         name: Brandfetch client ID
         description: Shows and finds logos.
+  ai:
+    name: AI for PDF statements
+    description: Reads PDF statements and gets their full text. Without an address PDF files are refused.
+    fields:
+      url:
+        name: Address
+        description: Server with an OpenAI-compatible API, such as http://192.0.2.10:11434/v1.
+      model:
+        name: Model
+        description: Name of the model on that server.
+      key:
+        name: Key
+        description: Only if the server needs one.
 network:
   5050/tcp: Direct access with OpenID Connect, behind a reverse proxy with TLS

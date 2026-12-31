@@ -51,6 +51,14 @@ def test_logo_keys_become_files(start):
     assert Path(env["FUFFIES_LOGO_DEV_KEY_FILE"]).read_text(encoding="utf-8") == "pk_example"
 
 
+def test_ai_for_statements(start):
+    env = start({"ai": {"url": "http://ai.example/v1", "model": "small", "key": "made-up"}})
+    settings = tomllib.loads(Path(env["FUFFIES_SOURCES"]).read_text(encoding="utf-8"))
+    assert settings["ai"]["url"] == "http://ai.example/v1" and settings["ai"]["model"] == "small"
+    assert Path(settings["ai"]["key"]["file"]).read_text(encoding="utf-8") == "made-up"
+    assert "FUFFIES_SOURCES" not in start({"ai": {"url": "", "model": "small"}})
+
+
 @pytest.mark.parametrize("options", [{"folders": ["/etc"]}, {"folders": ["/share/../etc"]}, {"inbox": "/media/in"}])
 def test_other_folders_are_refused(start, options):
     with pytest.raises(SystemExit):
