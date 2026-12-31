@@ -45,6 +45,7 @@ class Live:
     bookings: list = field(default_factory=list)
     was: dict = field(default_factory=dict)  # ledger booking -> id it had while it was provisional
     wallets: list = field(default_factory=list)
+    coins: dict = field(default_factory=dict)  # ledger account -> currency -> [(day, units) lists], what is there now
     prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
     openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
     ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
@@ -236,7 +237,7 @@ class Views:
         return sorted(rows, key=lambda r: (r["limit"] is None, -max(r["usual"], r["spent"])))
 
     def goals(self):
-        own = [a for a in self.account_names if not is_shared(a) and a not in self.ledger.holding_accounts]
+        own = [a for a in self.account_names if not is_shared(a) and not self.invested(a)]
         cash = total(self.balance(a) for a in own)
         out = []
         for goal in self.decided.goals:
@@ -264,11 +265,33 @@ class Views:
         return price, day
 
     def holdings(self, account, month=None):
-        out = []
+        out, live = [], self.units(account, month)
         for currency, units, cost, price, day, _ in self.ledger.holdings(account, month):
             if currency != BASE:
                 price, day = self.price(currency, month)
-            out.append((currency, units, cost, price, day, cost if price is None else units * price))
+            now = live.pop(currency, units)
+            if now != units and price is not None:
+                units, cost = now, None  # nobody told what the difference cost
+            if units:
+                out.append((currency, units, cost, price, day, cost if price is None else units * price))
+        for currency, units in live.items():
+            price, day = self.price(currency, month)
+            if units and price is not None:
+                out.append((currency, units, None, price, day, units * price))
+        return out
+
+    def invested(self, account):
+        return account in self.ledger.holding_accounts or account in self.live.coins
+
+    def units(self, account, month=None):
+        """What sources say an account of the ledger holds. The past belongs to the ledger, up to its last booking."""
+        out = {}
+        for currency, wallets in self.live.coins.get(account, {}).items():
+            known = [[u for day, u in days if month is None or day[:7] <= month] for days in wallets]
+            booked = self.ledger.positions[account].get(currency)
+            if (month or self.month) < self.month and (not all(known) or (booked and month <= booked.months[-1])):
+                continue
+            out[currency] = total(u[-1] if u else days[0][1] for u, days in zip(known, wallets, strict=True))
         return out
 
     def balance(self, account, month=None):
@@ -286,7 +309,7 @@ class Views:
                 value = self.balance(account, month)
                 if is_shared(account):
                     joint += value
-                elif account in self.ledger.holding_accounts:
+                elif self.invested(account):
                     invested += value
                 else:
                     cash += value
@@ -320,7 +343,7 @@ class Views:
                 "id": account, "bank": spaced(parts[0]), "name": spaced(":".join(parts[1:]) or parts[0]),
                 **self.look(account),
                 "shared": is_shared(account), "atCost": any(h[0] != BASE and h[3] is None for h in rows),
-                "invested": account in self.ledger.holding_accounts, "holdings": held(rows),
+                "invested": self.invested(account), "holdings": held(rows),
                 "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
                 "pending": euro(total(n for _, n in self.provisional.get(account, ()))),
                 "first": self.first[account], "last": self.last[account]})

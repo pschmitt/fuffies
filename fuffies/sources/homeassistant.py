@@ -72,7 +72,10 @@ class HomeAssistant(Source):
                 answer.raise_for_status()
                 state = answer.json()
                 if (state.get("attributes") or {}).get("unit_of_measurement") in COINS:
-                    found.wallets += filter(None, [self.wallet(entity, state, notes)])
+                    wallet = self.wallet(entity, state, notes)
+                    if wallet:
+                        wallet.account = account
+                        found.wallets.append(wallet)
                     continue
                 statement = self.statement(entity, state, notes)
                 if statement:

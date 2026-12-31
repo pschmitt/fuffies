@@ -101,6 +101,13 @@ function question(source, again) {
 function place(source, stream, accounts, again) {
   const save = (account) => attempt(() => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account } })).then((ok) => { if (ok) { again(); } });
   const other = accounts.filter((a) => !a.id.startsWith('wallet:'));
+  if (stream.wallet) {
+    const own = h('select', { 'aria-label': `Where does ${stream.name} count?`, onchange: () => save(own.value) },
+      h('option', { value: stream.key }, 'An account of its own'),
+      other.filter((a) => a.invested || a.id === stream.account).map((a) => h('option', { value: a.id, selected: a.id === stream.account }, `Part of ${a.title}`)),
+      h('option', { value: '', selected: stream.account === '' }, 'Leave it out'));
+    return own;
+  }
   const select = h('select', { 'aria-label': `What is ${stream.name}?`, onchange: () => {
     if (select.value !== 'new') { save(select.value === 'none' ? '' : select.value || null); return; }
     const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
@@ -114,7 +121,10 @@ function place(source, stream, accounts, again) {
 }
 
 function verdict(stream) {
-  if (stream.wallet) return `${number(stream.balance)} ${stream.currency}`;
+  if (stream.wallet) {
+    const units = `${number(stream.balance)} ${stream.currency}`;
+    return stream.account === '' ? `${units}. Left out.` : stream.account === stream.key ? units : `${units}, counted instead of what your ledger says.`;
+  }
   if (stream.account === null) return 'Its bookings are not shown until you say which account it is.';
   if (stream.account === '') return 'Left out.';
   const parts = [stream.provisional ? `${count(stream.provisional, 'booking')} not in your ledger yet` : 'Nothing your ledger does not have'];
@@ -139,7 +149,7 @@ function card(source, kind, accounts, again) {
       h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
       h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance of ${dayShort(stream.balanceDay)}.`),
       !!stream.difference && h('span', { class: 'small warn full' }, `The bank has ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'more' : 'less'} than your bookings add up to.`),
-      !stream.wallet && h('span', { class: 'full place' }, place(source, stream, accounts, again))))));
+      h('span', { class: 'full place' }, place(source, stream, accounts, again))))));
 }
 
 // --- the page --------------------------------------------------------------

@@ -253,10 +253,12 @@ class Feed:
         streams = self.streams()
         links = dict(self._read("SELECT booking, live FROM links"))
         reports, fresh, wallets, openings, ibans = {}, [], [], {}, {}
-        accounts = defaultdict(list)
+        accounts, coins = defaultdict(list), defaultdict(lambda: defaultdict(list))
         for s in streams:
             if s["wallet"]:
-                if s["account"] == s["key"]:
+                if s["account"] in ledger.positions:
+                    coins[s["account"]][s["currency"]].append(self._wallet(s, today)["days"])
+                elif s["account"]:
                     wallets.append(self._wallet(s, today))
             elif s["account"] and s["currency"] == BASE:
                 accounts[s["account"]].append(s)
@@ -273,7 +275,7 @@ class Feed:
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
         live = Live(bookings=bookings, was=links, wallets=wallets, prices=latest, openings=openings,
-                    ibans=ibans)
+                    ibans=ibans, coins=coins)
         return Overlay(live, reports)
 
     def _remember(self, names):

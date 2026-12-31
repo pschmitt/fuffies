@@ -189,6 +189,41 @@ def test_wallet_counts_back(feed, tmp_path):
     assert wallet["days"] == [(day(1).isoformat(), Decimal("0.2")), (day(4).isoformat(), Decimal("0.5"))]
 
 
+def test_coins_the_ledger_already_counts(feed, tmp_path):
+    path = tmp_path / "coins.beancount"
+    path.write_text('''option "operating_currency" "EUR"
+2020-01-01 open Assets:Vault:Coins
+2020-01-01 open Equity:Opening-Balances
+2026-03-01 price BTC 50000.00 EUR
+2026-03-01 * "Bought"
+  Assets:Vault:Coins  2 BTC {30000.00 EUR}
+  Equity:Opening-Balances
+''')
+    ledger = Ledger(path)
+
+    def views():
+        return Views(ledger, live=feed.overlay(ledger, TODAY).live, today=TODAY)
+
+    def held():
+        (account,) = [a for a in views().accounts() if a["id"] == "Assets:Vault:Coins"]
+        return account["balance"], [(h["units"], h["cost"]) for h in account["holdings"]]
+    assert held() == (100000, [(2, 60000)])
+    feed.take(feed.bank, Found(wallets=[Wallet("w", "Cold", "BTC", Decimal("2.5"), [
+        Row(date(2026, 5, 10), Decimal("0.4")), Row(date(2026, 6, 10), Decimal("0.1"))])]), TODAY)
+    feed.assign(feed.bank, "w", "w")
+    assert held() == (100000, [(2, 60000)]) and views().own() == 225000  # a wallet of its own, on top
+    feed.assign(feed.bank, "w", "Assets:Vault:Coins")
+    assert held() == (125000, [(2.5, None)]) and views().own() == 125000
+    invested = {m["month"]: m["invested"] for m in views().wealth("2026-03")}
+    assert invested == {"2026-03": 100000, "2026-04": 100000, "2026-05": 120000, "2026-06": 125000}
+    feed.take(feed.bank, Found(wallets=[Wallet("w", "Cold", "BTC", Decimal(2))]), TODAY)
+    assert held() == (100000, [(2, 60000)])  # the same amount: what it cost is known again
+    feed.take(feed.bank, Found(wallets=[Wallet("w", "Cold", "BTC", Decimal(0))]), TODAY)
+    assert held() == (0, [])
+    feed.assign(feed.bank, "w", "")
+    assert held() == (100000, [(2, 60000)]) and views().own() == 100000
+
+
 @pytest.mark.parametrize("seed", range(int(os.environ.get("SEEDS", "6"))))
 def test_random_banks_never_show_a_booking_twice(tmp_path, seed):
     """A bank with equal amounts, shifted days and changed texts; exports that follow later."""

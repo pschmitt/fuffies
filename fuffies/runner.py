@@ -156,12 +156,14 @@ class Runner:
         self.feed.take(number, found)
         for key, account in self.declared.get(number, ({}, {}))[1].items():
             self.feed.assign(number, key, account)
-        named = {s.key: s.account for s in found.statements if s.account}
+        named = {s.key: s.account for s in [*found.statements, *found.wallets] if s.account}
         for s in self.feed.streams():
+            if s["wallet"] and s["account"] == s["key"]:
+                s["account"] = None if s["key"] in named else s["key"]  # named later than first seen
             if s["source"] == number and s["account"] is None and s["key"] in named:
                 self.feed.assign(number, s["key"], named[s["key"]])
             # A wallet the user added is one they want to see.
-            if s["wallet"] and s["account"] is None:
+            elif s["wallet"] and s["account"] is None:
                 self.feed.assign(s["source"], s["key"], s["key"])
                 for prices in (p for p in self.feed.sources() if p["kind"] == "prices"):
                     self.feed.change_source(prices["id"], due=0)  # its coin may be a new one

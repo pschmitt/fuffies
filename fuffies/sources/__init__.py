@@ -55,6 +55,7 @@ class Wallet:
     currency: str  # BTC, XMR, ...
     units: Decimal
     rows: list[Row] = field(default_factory=list)
+    account: str = ""  # of the ledger, if it already counts these coins
 
 
 @dataclass(frozen=True)

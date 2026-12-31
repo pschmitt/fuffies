@@ -57,6 +57,13 @@ folders inside those the server allows with `services.fuffies.folders` or
 | `coinbase` | balances, with a read-only API key |
 | `prices` | euro prices of coins from Kraken and CoinGecko |
 
+## Coins your ledger already has
+
+A new wallet is an account of its own. If your ledger already counts its coins,
+choose that account on the Sources page (or write `sensor.coins =
+Assets:Vault:Coins` in the settings): the amount the wallet reports then takes
+the place of the ledger's from its last booking on, and nothing is counted twice.
+
 ## In the configuration
 
 Sources can be added in the app, or on the server:
