@@ -559,7 +559,10 @@ async def change_source(request):
     data = await body_of(request)
     config = config_from(runner.kinds[source["kind"]], data.get("config") or {}, source["config"])
     name = str(data.get("name") or "").strip()[:60] or source["name"]
-    state.feed.change_source(source["id"], name=name, config=config, state="new", message="", question=None)
+    # Corrected values deserve a new try, also after the bank refused the old ones.
+    memory = {k: v for k, v in source["memory"].items() if k != "refused"}
+    state.feed.change_source(source["id"], name=name, config=config, memory=memory, state="new", message="",
+                             question=None)
     runner.start(source["id"])
     return Response(status_code=204)
 
@@ -568,6 +571,10 @@ async def run_source(request):
     source = source_of(request)
     if source["kind"] == FILES:
         raise Problem(409, "files are read as soon as you add them")
+    if (await body_of(request)).get("renew") is True:  # ask the bank for a new consent before the old one ends
+        person(request)
+        memory = {k: v for k, v in source["memory"].items() if k != "session"}
+        request.app.state.data.feed.change_source(source["id"], memory=memory)
     request.app.state.runner.start(source["id"])
     return Response(status_code=202)
 

@@ -49,6 +49,8 @@ folders inside those the server allows with `services.fuffies.folders` or
 
 | Kind | What it reads |
 |---|---|
+| `fints` | all accounts of one online banking login at a German bank |
+| `enablebanking` | accounts at banks in Europe, with your consent given at the bank |
 | `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, and coin wallets (a sensor with a coin as its unit) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
@@ -56,6 +58,28 @@ folders inside those the server allows with `services.fuffies.folders` or
 | `monero` | a wallet behind `monero-wallet-rpc` |
 | `coinbase` | balances, with a read-only API key |
 | `prices` | euro prices of coins from Kraken and CoinGecko |
+
+## Banks
+
+Both kinds only read. Neither can start a payment.
+
+**FinTS** needs the bank code, the bank's FinTS address, your login and a product
+id, which the German Banking Industry Committee gives out for free at
+[fints.org](https://www.fints.org). The bank may ask for a TAN. The source then
+waits on the Sources page until you have typed it, or approved it in the bank's
+app. A TAN method that shows a picture to scan does not work. A PIN the bank has
+refused is not sent again until you change the settings, because banks lock the
+access after three wrong ones.
+
+**Enable Banking** needs a free application of your own at
+[enablebanking.com](https://enablebanking.com). Register
+`https://<your Fuffies>/connect` there as its redirect address, and enter the
+application id and the private key. A link then takes you to your bank, where you
+give your consent. It holds for up to 180 days; Fuffies tells you two weeks
+before it ends, and **Renew consent** asks for a new one.
+
+Banks show about 90 days without another TAN. What is older comes from statements
+or the ledger.
 
 ## Coins your ledger already has
 

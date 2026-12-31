@@ -134,7 +134,8 @@ def document(base, shared_category):
             "/sources/{id}": {**path("Change a source; an empty secret keeps the old one", number, method="put", body={
                 "name": {"type": "string"}, "config": {"type": "object"}}),
                 **path("Remove a source", number, method="delete")},
-            "/sources/{id}/run": path("Fetch now", number, method="post"),
+            "/sources/{id}/run": path("Fetch now", number, method="post", body={
+                "renew": {"type": "boolean", "description": "ask the bank for a new consent"}}),
             "/sources/{id}/answer": path("Answer what a source asked", number, method="post", body={
                 "text": {"type": "string"}}),
             "/sources/{id}/account": path("Say which account of the ledger it is", number, method="put", body={

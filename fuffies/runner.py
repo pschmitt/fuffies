@@ -9,7 +9,7 @@ import time
 import tomllib
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 from starlette.concurrency import run_in_threadpool
 
@@ -19,7 +19,7 @@ from .sources import Failed, NeedsYou
 log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
 logging.getLogger("httpx").setLevel(logging.WARNING)
-KINDS = {"homeassistant": "HomeAssistant", "folder": "Folder",
+KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "HomeAssistant", "folder": "Folder",
          "mail": "Mail", "bitcoin": "Bitcoin", "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
@@ -173,8 +173,7 @@ class Runner:
         """A bank sent the user back: which source asked for it? The `state` tells."""
         given = parse_qs(query).get("state", [None])[0]
         for s in self.feed.sources():
-            link = (s["question"] or {}).get("link")
-            if given and link and parse_qs(urlsplit(link).query).get("state") == [given]:
+            if given and given in s["memory"].get("states", ()):
                 self.start(s["id"], query)
                 return s["id"]
         return None
@@ -209,7 +208,8 @@ class Runner:
             open_values = {f.name: s["config"].get(f.name, "") for f in fields if f.kind != "secret"}
             out.append({
                 **{k: s[k] for k in ("id", "kind", "name", "state", "message", "question", "ran")},
-                "fixed": bool(s["fixed"]), "busy": s["id"] in self.busy, "config": {} if s["fixed"] else open_values,
+                "fixed": bool(s["fixed"]), "busy": s["id"] in self.busy,
+                "renews": bool(s["memory"].get("session")), "config": {} if s["fixed"] else open_values,
                 "streams": [{
                     "key": t["key"], "name": t["name"], "account": t["account"], "wallet": bool(t["wallet"]),
                     "currency": t["currency"], "balance": money(t["balance"]),

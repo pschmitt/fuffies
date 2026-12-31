@@ -11,6 +11,7 @@ let
     p: with p; [
       beancount
       cryptography
+      fints
       httpx
       pillow
       pyjwt

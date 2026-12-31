@@ -33,8 +33,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 - **Loans**: the schedule of your mortgage to the cent, planned against paid, and
   what an extra repayment, another rate or another bank would save. See
   [Loans](docs/loans.md).
-- **Data comes in by itself**: accounts from Home Assistant, watched folders,
-  email attachments, Bitcoin and Monero wallets. See
+- **Data comes in by itself**: bank accounts over FinTS, Enable Banking or Home
+  Assistant, watched folders, email attachments, Bitcoin and Monero wallets. See
   [Sources and files](docs/sources.md).
 - **Statements**: CSV, CAMT, MT940, OFX, QIF, and PDF through an AI of your
   choice, without counting anything twice.

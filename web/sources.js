@@ -139,6 +139,7 @@ function card(source, kind, accounts, again) {
   return h('section', { class: 'source' },
     head(source.name, !files && h('span', { class: 'tools' },
       kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, 'Fetch now'),
+      source.renews && kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body: { renew: true } })).then(again) }, 'Renew consent'),
       !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, 'Change'))),
     !files && h('p', { class: 'small quiet' }, kind ? state : 'This installation cannot use this kind of source.', source.fixed && ', set up on the server'),
     source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
