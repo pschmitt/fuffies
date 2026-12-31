@@ -10,6 +10,7 @@ import re
 import secrets
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from itertools import pairwise
 
 import httpx
 
@@ -152,6 +153,45 @@ def words_of(row, name, longest=500):
     return " ".join(text.split())[:longest] if isinstance(text, str) else ""
 
 
+MONTHS = {name: number for number, names in enumerate((
+    "jan january januar janvier janv", "feb february februar février fevrier févr fevr fév",
+    "mar march märz maerz mär mrz mars",
+    "apr april avril avr", "may mai", "jun june juni juin", "jul july juli juillet juil", "aug august août aout",
+    "sep sept september septembre", "oct okt october oktober octobre", "nov november novembre",
+    "dec dez december dezember décembre decembre déc"), 1) for name in names.split()}
+NUMERIC = re.compile(r"(?<!\d)(\d{1,2})[./ -]{1,2}(\d{1,2})(?!\d)")
+NAMED = re.compile(
+    r"(?<!\d)(\d{1,2})(?:st|nd|rd|th|er)?[./ -]{0,2}([^\W\d_]{3,9})"
+    r"|([^\W\d_]{3,9})[./ -]{1,2}(\d{1,2})(?!\d)")
+
+
+def dates_in(text):
+    """Every (day, month) a text may mean, whichever comes first."""
+    out = set()
+    for match in NUMERIC.finditer(text):
+        one, two = int(match[1]), int(match[2])
+        out |= {(one, two), (two, one)}
+    # In 2026-12-30 the middle belongs to both.
+    for match in re.finditer(r"(?=[-./ ]?(\d{2})[-./ ](\d{2})(?!\d))", text):
+        out |= {(int(match[1]), int(match[2])), (int(match[2]), int(match[1]))}
+    for match in NAMED.finditer(text.casefold()):
+        if month := MONTHS.get(match[2] or match[3]):
+            out.add((int(match[1] or match[4]), month))
+    return out
+
+
+def misdated(rows, text):
+    """Rows of a day the document does not mention, if it writes its days with the month."""
+    written = dates_in(text)
+    days = {(r.day.day, r.day.month) for r in rows}
+    strange = [r for r in rows if (r.day.day, r.day.month) not in written]
+    # Some statements name the month only once, above the rows. Then few of the days are written, and that is fine.
+    mostly = len(strange) * 2 <= len(rows)
+    numbers = {day for day, _ in written}
+    elsewhere = len(written) >= len(days) and all(day in numbers for day, _ in days)
+    return strange if strange and (mostly or elsewhere) else []
+
+
 def check(answer, text):
     """The answer as statements, or Wrong with the reason. `text` is the document, if there is one."""
     hit = re.search(r"\{.*\}", answer, re.S)
@@ -164,7 +204,16 @@ def check(answer, text):
     if not listed:
         raise Failed("this document is not an account statement")
     digits = re.sub(r"[^0-9A-Z]", "", text.upper()) if text is not None else None
-    return [statement(s, digits) for s in listed]
+    out = [statement(s, digits) for s in listed]
+    if text is not None and (strange := misdated([r for s in out for r in s.rows], text)):
+        # The amounts prove themselves. A wrong day would come back later as a transaction of its own.
+        raise Wrong(f"the document has no booking on {strange[0].day}")
+    if text is None:  # with pictures, the order is all there is to tell a wrong month
+        for found in out:
+            steps = [(b.day > a.day) - (b.day < a.day) for a, b in pairwise(found.rows)]
+            if 1 in steps and -1 in steps:
+                raise Wrong("the days of the rows are not in order. Look at the day and the month of each row again")
+    return out
 
 
 def statement(raw, digits):

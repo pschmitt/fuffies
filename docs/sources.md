@@ -54,8 +54,9 @@ transactions is the closing balance, to the cent.
 
 For the rest, such as scans, you can name an AI: any server with an
 OpenAI-compatible API, also one on your own machine. It gets the full text or
-pictures of the pages, and its answer has to pass the same test. Without an AI,
-these files wait and the source says how many there are.
+pictures of the pages, and its answer has to pass the same test. The dates are
+checked too: against the text of the document, or, for a scan, by their order.
+Without an AI, these files wait and the source says how many there are.
 
 ## Watched folders
 

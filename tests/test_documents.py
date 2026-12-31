@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from fuffies import documents
-from fuffies.ai import Reader, Slow
+from fuffies.ai import Reader, Slow, dates_in, misdated
 from fuffies.documents import Shelf, pack, read, unpack
 from fuffies.sources import Failed, Found, Row, Statement
 from fuffies.sources import mail as mail_module
@@ -400,6 +400,34 @@ def test_scan_is_sent_as_pictures():
     read("x", pdf([]), model.reader())
     parts = model.asked[0]["messages"][1]["content"]
     assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+@pytest.mark.parametrize(("text", "day", "month"), [
+    ("03/02/26 card", 3, 2), ("2026-02-03", 3, 2), ("3. Februar 2026", 3, 2), ("February 3, 2026", 3, 2),
+    ("3 févr. shop", 3, 2), ("03.02. 04.02. rent", 4, 2), ("03 02 rent", 3, 2), ("1er août", 1, 8),
+])
+def test_days_are_found_however_they_are_written(text, day, month):
+    assert (day, month) in dates_in(text)
+
+
+def test_a_wrong_month_is_not_believed():
+    """The amounts add up all the same. The booking would be back later, as another one."""
+    def rows(*days):
+        return [Row(date.fromisoformat(d), Decimal("-1"), "", "") for d in days]
+    text = "Period 01.01.2026 to 31.12.2026\n03.02. rent\n17.06. shop\n18.06. shop"
+    assert misdated(rows("2026-02-03", "2026-06-17", "2026-06-18"), text) == []
+    assert len(misdated(rows("2026-02-03", "2026-06-17", "2026-01-18"), text)) == 1
+    assert len(misdated(rows("2026-01-03", "2026-01-17", "2026-01-18"), text)) == 3
+    # The month stands above the rows only: nothing to compare with.
+    assert misdated(rows("2026-06-03", "2026-06-17", "2026-06-18"), "June 2026\n3 rent\n17 shop\n18 shop") == []
+
+
+def test_days_on_a_picture_run_in_one_direction():
+    mixed = said([("2026-02-08", "-10.00"), ("2026-02-02", "-10.00"), ("2026-02-16", "-10.00")])
+    good = said([("2026-02-16", "-10.00"), ("2026-02-08", "-10.00"), ("2026-02-08", "-10.00")])
+    model = Model(mixed, good)
+    assert len(read("x", pdf([]), model.reader()).statements[0].rows) == 3
+    assert "not in order" in model.asked[1]["messages"][-1]["content"]
 
 
 def test_server_that_knows_no_json_mode():
