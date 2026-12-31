@@ -200,6 +200,7 @@ def coins(satoshi):
 class Bitcoin(Source):
     kind = "bitcoin"
     title = "Bitcoin wallet"
+    site = "bitcoin.org"
     about = "Balance and payments of a wallet, from its addresses or extended public key. Read-only."
     every = 60
     fields = (

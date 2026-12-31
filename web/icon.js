@@ -15,9 +15,9 @@ function tone(name) {
   return sum % TONES;
 }
 
-/** `kind`: "big" for the top of a sheet, "round" for people who use Fuffies. */
-export function icon(name, src, kind = '') {
-  const box = h('span', { class: `mark ${kind}`, 'data-tone': tone(name || '?'), 'aria-hidden': 'true' }, letters(name || '?'));
+/** `kind`: "big" for the top of a sheet, "round" for people who use Fuffies. `drawn`: from art.js, instead of the letters. */
+export function icon(name, src, kind = '', drawn = '') {
+  const box = h('span', { class: `mark ${kind}`, 'data-tone': tone(name || '?'), 'aria-hidden': 'true', art: drawn || null }, !drawn && letters(name || '?'));
   if (src) {
     const image = h('img', {
       loading: 'lazy', decoding: 'async', alt: '', width: 40, height: 40,

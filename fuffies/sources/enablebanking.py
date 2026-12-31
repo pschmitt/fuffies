@@ -37,6 +37,7 @@ class Over(Failed):
 class EnableBanking(Source):
     kind = "enablebanking"
     title = "Bank (Enable Banking)"
+    site = "enablebanking.com"
     about = ("Transactions and balances from banks across Europe. You give your consent at the bank. "
              "Needs your own free application at enablebanking.com.")
     every = 360

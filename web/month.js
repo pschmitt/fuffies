@@ -1,5 +1,6 @@
-import { icons, landscape } from './art.js';
+import { emblem, icons, landscape } from './art.js';
 import { monthsChart } from './charts.js';
+import { icon } from './icon.js';
 import { count, euros, h, monthName, shift } from './lib.js';
 import { pile } from './pile.js';
 import { app, big, draw, facts, fold, head, row } from './ui.js';
@@ -18,7 +19,7 @@ function spending(sum) {
   const items = sum.categories.map((c) => h('li', null, h('a', {
     href: `/bookings?month=${sum.month}&category=${encodeURIComponent(c.id)}`,
   },
-  h('span', null, c.name), h('span', { class: 'amount' }, c.limit && h('span', { class: `small ${c.amount > c.limit ? 'alarm' : 'quiet'}` }, `limit ${euros(c.limit)} `), euros(c.amount)),
+  icon(c.name, null, '', emblem(c.id)), h('span', null, c.name), h('span', { class: 'amount' }, c.limit && h('span', { class: `small ${c.amount > c.limit ? 'alarm' : 'quiet'}` }, `limit ${euros(c.limit)} `), euros(c.amount)),
   h('span', { class: 'track' }, c.amount > 0 && h('b', { class: c.limit && c.amount > c.limit ? 'over' : null, '--w': `${(c.amount / top) * 100}%` }), c.usual > 0 && h('u', { '--u': `${(c.usual / top) * 100}%`, title: `Usually ${euros(c.usual)}` })))));
   return h('section', { class: 'at-spending' },
     head('Spending by category', sum.uncategorised > 0 && h('a', { class: 'more', href: `/bookings?month=${sum.month}&open=1` }, `Categorize ${count(sum.uncategorised, 'transaction')}`)),

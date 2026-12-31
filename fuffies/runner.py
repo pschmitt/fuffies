@@ -256,6 +256,8 @@ class Runner:
             out.append({
                 **{k: s[k] for k in ("id", "kind", "name", "state", "message", "question", "ran")},
                 "fixed": bool(s["fixed"]), "busy": s["id"] in self.busy,
+                # The bank behind a source that can reach several.
+                "bank": next((dict(f.choices).get(s["config"].get(f.name)) for f in fields if f.name == "bank"), None),
                 "renews": bool(s["memory"].get("session")), "config": {} if s["fixed"] else open_values,
                 "streams": [{
                     "key": t["key"], "last": newest.get((s["id"], t["key"])),
@@ -268,7 +270,7 @@ class Runner:
                     "difference": money(r.difference) if r else None}
                     for t in streams if t["source"] == s["id"] for r in [reports.get((s["id"], t["key"]))]]})
         return {"sources": out, "kinds": [{
-            "kind": name, "title": k.title, "about": k.about,
+            "kind": name, "title": k.title, "about": k.about, "site": k.site,
             "fields": [{"name": f.name, "label": f.label, "kind": f.kind, "hint": f.hint, "needed": f.needed,
                         "choices": f.choices, "default": f.default} for f in k.fields]}
             for name, k in self.kinds.items()]}

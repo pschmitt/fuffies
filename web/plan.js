@@ -1,4 +1,5 @@
 // What comes back every month, limits and goals.
+import { emblem, icons } from './art.js';
 import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
@@ -43,7 +44,7 @@ function limits(budgets) {
   const line = (c) => {
     const top = Math.max(c.limit || c.usual, c.spent, 1);
     return h('li', null, h('button', { onclick: () => openLimit(c) },
-      h('span', null, c.name),
+      icon(c.name, null, '', emblem(c.id)), h('span', null, c.name),
       h('span', { class: 'amount' }, euros(c.spent), h('span', { class: `small ${c.limit && c.spent > c.limit ? 'alarm' : 'quiet'}` }, c.limit ? ` of ${euros(c.limit)}` : ` usually ${euros(c.usual)}`)),
       c.limit && h('span', { class: 'track' }, c.spent > 0 && h('b', { class: c.spent > c.limit ? 'over' : null, '--w': `${(c.spent / top) * 100}%` }), c.spent > c.limit && h('u', { '--u': `${(c.limit / top) * 100}%` }))));
   };
@@ -78,7 +79,7 @@ function openGoal(accounts, goal = {}) {
 function goalList(goals, accounts) {
   return h('section', null, head('Goals', h('button', { class: 'more', onclick: () => openGoal(accounts()) }, 'Add goal')),
     goals.length ? h('ul', { class: 'spend' }, goals.map((g) => h('li', null, h('button', { onclick: () => openGoal(accounts(), g) },
-      h('span', null, g.name), h('span', { class: 'amount' }, euros(g.saved), h('span', { class: 'small quiet' }, ` of ${euros(g.target)}`)),
+      icon(g.name, null, '', icons.flag), h('span', null, g.name), h('span', { class: 'amount' }, euros(g.saved), h('span', { class: 'small quiet' }, ` of ${euros(g.target)}`)),
       h('span', { class: 'track tall' }, h('b', { class: 'kept', '--w': `${Math.min(Math.max(g.saved / g.target, 0), 1) * 100}%` })),
       h('span', { class: 'small quiet' }, g.saved >= g.target ? 'Goal reached.' : g.perMonth ? `${euros(g.perMonth)} per month until ${monthYear(g.due)}` : `${count(Math.ceil((g.target - g.saved) / 50), 'fuffi', 'fuffies')} to go`)))))
       : h('p', { class: 'quiet' }, 'Set a savings goal to see how much to put aside each month.'));

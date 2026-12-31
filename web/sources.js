@@ -1,6 +1,15 @@
 // Where the bookings come from: bank connections, wallets, folders and files.
+import { icons } from './art.js';
+import { icon } from './icon.js';
 import { Away, BASE, busy, call, cents, count, dayFull, dayShort, h, number } from './lib.js';
-import { app, attempt, field, head, problem, sheet, toast } from './ui.js';
+import { app, attempt, field, glyph, problem, sheet, toast } from './ui.js';
+
+// What stands for a kind of source until its logo is there.
+const DRAWN = {
+  files: icons.upload, folder: icons.folder, mail: icons.mail, bichon: icons.archive, prices: icons.wealth, homeassistant: icons.house,
+  fints: icons.bank, enablebanking: icons.bank, woob: icons.bank, browser: icons.globe, bitcoin: icons.wallet, monero: icons.wallet, coinbase: icons.wallet,
+};
+const face = (kind, name, src, size) => icon(name, src, size, DRAWN[kind] || icons.sources);
 
 const ago = (seconds) => {
   const minutes = Math.round((Date.now() / 1000 - seconds) / 60);
@@ -44,10 +53,10 @@ function drop(uploads, again) {
     ondragover: (event) => { event.preventDefault(); zone.classList.add('over'); },
     ondragleave: () => zone.classList.remove('over'),
     ondrop: async (event) => { event.preventDefault(); zone.classList.remove('over'); await send(event.dataTransfer.files); again(); },
-  }, h('strong', null, 'Upload bank statements'), h('span', { class: 'small quiet' }, 'PDF, CSV, CAMT, MT940, OFX, QIF or ZIP. Transactions you already have are not added twice.'), input);
-  const said = { waiting: 'importing', done: 'imported', failed: 'failed' };
+  }, h('span', { class: 'glyph large', art: icons.upload }), h('strong', null, 'Upload bank statements'), h('span', { class: 'small quiet' }, 'PDF, CSV, CAMT, MT940, OFX, QIF or ZIP. Transactions you already have are not added twice.'), input);
+  const said = { waiting: [icons.clock, 'importing'], done: [icons.check, 'imported', 'fine'], failed: [icons.alert, 'failed'] };
   return h('section', null, zone, uploads.files.length > 0 && h('ul', { class: 'accounts' }, uploads.files.slice(0, 6).map((f) => h('li', null,
-    h('span', { class: 'cut' }, f.name), h('span', { class: f.state === 'failed' ? 'warn' : 'quiet' }, said[f.state] || f.state),
+    h('span', { class: 'cut' }, glyph(icons.file), f.name), h('span', { class: f.state === 'failed' ? 'warn' : 'quiet' }, said[f.state] && glyph(said[f.state][0], said[f.state][2]), said[f.state]?.[1] || f.state),
     f.message && h('span', { class: 'small quiet' }, f.message)))));
 }
 
@@ -82,9 +91,9 @@ function form(kind, source, again) {
 }
 
 const choose = (kinds, again) => {
-  const dialog = sheet('Add data source', h('ul', { class: 'accounts' }, kinds.map((kind) => h('li', null,
-    h('span', null, h('strong', null, kind.title)), h('button', { class: 'more', onclick: () => { dialog.close(); form(kind, null, again); } }, 'Connect'),
-    h('span', { class: 'small quiet' }, kind.about)))));
+  const dialog = sheet('Add data source', h('ul', { class: 'lines kinds' }, kinds.map((kind) => h('li', null,
+    h('button', { onclick: () => { dialog.close(); form(kind, null, again); } }, face(kind.kind, kind.title, kind.icon),
+      h('span', { class: 'who' }, kind.title), h('span', { class: 'glyph', art: icons.next }), h('span', { class: 'small quiet' }, kind.about))))));
 };
 
 function question(source, again) {
@@ -101,51 +110,81 @@ function question(source, again) {
     h('div', { class: 'buttons' }, look, h('button', { class: 'go', onclick: () => answer('') }, ask.kind === 'first' ? 'Sign in now' : look ? 'Done' : 'I’ve approved it')));
 }
 
+/** What is chosen now, in words. The choice itself only opens on request, and nothing changes before a confirmation. */
 function place(source, stream, accounts, again) {
-  const save = (account) => attempt(() => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account } })).then((ok) => { if (ok) { again(); } });
-  const other = accounts.filter((a) => !a.id.startsWith('wallet:'));
-  if (stream.wallet) {
-    const own = h('select', { 'aria-label': `Account for ${stream.name}`, onchange: () => save(own.value) },
-      h('option', { value: stream.key }, 'Separate account'),
-      other.filter((a) => a.invested || a.id === stream.account).map((a) => h('option', { value: a.id, selected: a.id === stream.account }, `Part of ${a.title}`)),
-      h('option', { value: '', selected: stream.account === '' }, 'Ignore'));
-    return own;
-  }
-  const select = h('select', { 'aria-label': `Account for ${stream.name}`, onchange: () => {
-    if (select.value !== 'new') { save(select.value === 'none' ? '' : select.value || null); return; }
-    const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
-    save(`Assets:${word || 'Bank'}:Account`);
-  } }, h('option', { value: '' }, 'Choose an account'),
-  other.map((a) => h('option', { value: a.id, selected: a.id === stream.account }, a.shared ? `${a.title}, shared` : a.title)),
-  stream.account && !other.some((a) => a.id === stream.account) && h('option', { value: stream.account, selected: true }, stream.account),
-  h('option', { value: 'new' }, 'New account'), h('option', { value: 'none', selected: stream.account === '' }, 'Ignore'));
-  const hint = stream.suggest && accounts.find((a) => a.id === stream.suggest);
-  return [select, stream.account === null && hint && h('button', { class: 'more', onclick: () => save(hint.id) }, `Use ${hint.title}`)];
+  const others = accounts.filter((a) => !a.id.startsWith('wallet:'));
+  const title = (id) => (id === '' ? 'Ignore' : id === stream.key ? 'Separate account' : others.find((a) => a.id === id)?.title || id);
+  const put = (account) => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account } });
+  const save = async (account) => {
+    const before = stream.account;
+    if (!confirm(account === '' ? `Ignore ${stream.name}? Its transactions will no longer be shown.`
+      : account === stream.key ? `Show ${stream.name} as a separate account?`
+        : `Assign ${stream.name} to ${title(account)}? Its transactions will be added to that account.`)) return;
+    if (!await attempt(() => put(account))) return;
+    box.replaceChildren(...shown);
+    toast(account === '' ? `${stream.name} is ignored.` : `${stream.name}: ${title(account)}.`, { name: 'Undo', run: () => attempt(() => put(before), 'Undone.').then(again) });
+    again();
+  };
+  const choose = () => {
+    const option = (value, text) => h('option', { value, selected: value === stream.account }, text);
+    const select = h('select', { 'aria-label': `Account for ${stream.name}`, required: true, onchange: () => { button.disabled = !select.value || select.value === now; } },
+      stream.account === null && h('option', { value: '' }, 'Choose an account'),
+      stream.wallet
+        ? [option(stream.key, 'Separate account'), others.filter((a) => a.invested || a.id === stream.account).map((a) => option(a.id, `Part of ${a.title}`))]
+        : [others.map((a) => option(a.id, a.shared ? `${a.title}, shared` : a.title)),
+          stream.account && !others.some((a) => a.id === stream.account) && option(stream.account, stream.account),
+          h('option', { value: 'new' }, 'New account')],
+      h('option', { value: 'none', selected: stream.account === '' }, 'Ignore'));
+    const button = h('button', { class: 'go', disabled: true }, 'Save');
+    const now = select.value;
+    box.replaceChildren(h('form', { class: 'choice', onsubmit: (event) => {
+      event.preventDefault();
+      const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+      save({ none: '', new: `Assets:${word || 'Bank'}:Account` }[select.value] ?? select.value);
+    } }, select, h('div', { class: 'buttons' }, button, h('button', { type: 'button', class: 'plain', onclick: () => { box.replaceChildren(...shown); box.querySelector('.more')?.focus(); } }, 'Cancel'))));
+    select.focus();
+  };
+  const hint = stream.account === null && stream.suggest && others.find((a) => a.id === stream.suggest);
+  const shown = [
+    stream.account && stream.account !== stream.key && h('span', { class: 'small' }, `Assigned to ${title(stream.account)}`),
+    hint && h('button', { class: 'more', onclick: () => save(hint.id) }, glyph(icons.check), `Use ${hint.title}`),
+    h('button', { class: 'more', 'aria-label': `${stream.account === null ? 'Choose account' : 'Change account'} for ${stream.name}`, onclick: choose }, glyph(icons.edit), stream.account === null ? 'Choose account' : 'Change'),
+  ].filter(Boolean);
+  const box = h('span', { class: 'full place' }, shown);
+  return box;
 }
 
 function verdict(stream) {
   if (stream.wallet) {
     const units = `${number(stream.balance)} ${stream.currency}`;
-    return stream.account === '' ? `${units}. Ignored.` : stream.account === stream.key ? units : `${units}, used instead of the amount in your ledger.`;
+    return stream.account === '' ? `${units}. Ignored.` : stream.account === stream.key ? `${units}.` : `${units}, used instead of the amount in your ledger.`;
   }
   if (stream.account === null) return 'Choose an account to show these transactions.';
-  if (stream.account === '') return 'Ignored.';
+  if (stream.account === '') return 'Ignored. Its transactions are not shown.';
   const parts = [stream.provisional ? `${count(stream.provisional, 'transaction')} not in your ledger yet` : 'No new transactions'];
   if (stream.leftOut) parts.push(`${stream.leftOut} skipped because your ledger covers those days without them`);
   if (stream.difference === 0) parts.push('the balance matches the bank');
   return `${parts.join(', ')}.`;
 }
 
+/** The picture of the account it belongs to, else of the bank in its name. */
+function look(stream, accounts) {
+  const account = accounts.find((a) => a.id === stream.account);
+  return icon(account?.title || stream.name, stream.account === '' ? null : account?.icon || stream.icon, '',
+    stream.account === '' ? icons.off : stream.account === null && !stream.icon ? icons.ask : '');
+}
+
 // A long list, such as a folder with the files of many years: what is in use stays in sight, the rest folds up.
 const FEW = 8;
 
 function streams(source, accounts, again) {
-  const line = (stream) => h('li', null,
-    h('span', null, stream.name),
+  const line = (stream) => h('li', { class: stream.account === '' ? 'off' : null },
+    look(stream, accounts),
+    h('span', { class: 'who' }, stream.name),
     h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
     h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance as of ${(stream.balanceDay.slice(0, 4) === String(new Date().getFullYear()) ? dayShort : dayFull)(stream.balanceDay)}.`),
     !!stream.difference && h('span', { class: 'small warn full' }, `The bank’s balance is ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'higher' : 'lower'} than the total of your transactions.`),
-    h('span', { class: 'full place' }, place(source, stream, accounts, again)));
+    place(source, stream, accounts, again));
   const list = (some) => h('ul', { class: 'accounts' }, some.map(line));
   const all = [...source.streams].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
   if (all.length <= FEW) return all.length ? [list(all)] : [];
@@ -168,14 +207,17 @@ function streams(source, accounts, again) {
 }
 
 function card(source, kind, accounts, again) {
-  const state = source.busy ? 'Updating…' : source.ran ? `Last updated ${ago(source.ran)}` : 'Not updated yet';
+  const [drawn, state, tone] = source.busy ? [icons.refresh, 'Updating…', 'turning']
+    : source.state === 'failed' ? [icons.alert, `Update failed ${ago(source.ran)}`, 'bad'] : source.question ? [icons.ask, 'Waiting for you', 'bad']
+      : source.ran ? [icons.check, `Updated ${ago(source.ran)}`, 'fine'] : [icons.clock, 'Not updated yet', ''];
   const files = source.kind === 'files';
   return h('section', { class: 'source' },
-    head(source.name, !files && h('span', { class: 'tools' },
-      kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, 'Update now'),
-      source.renews && kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body: { renew: true } })).then(again) }, 'Renew consent'),
-      !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, 'Edit'))),
-    !files && h('p', { class: 'small quiet' }, kind ? state : 'This type of source is not available on this server.', source.fixed && ', configured on the server'),
+    h('header', { class: 'source-top' }, face(source.kind, source.name, source.icon, 'large'),
+      h('div', null, h('h2', null, source.name), !files && h('p', { class: 'small quiet' }, glyph(kind ? drawn : icons.off, kind ? tone : ''), kind ? state : 'This type of source is not available on this server.', source.fixed && ', configured on the server')),
+      !files && h('span', { class: 'tools' },
+      kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, glyph(icons.refresh), 'Update now'),
+      source.renews && kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body: { renew: true } })).then(again) }, glyph(icons.shield), 'Renew consent'),
+      !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, glyph(icons.edit), 'Edit'))),
     source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
     source.state === 'ok' && source.message && h('p', { class: 'small' }, source.message),
     source.question && !source.busy && question(source, again),
@@ -203,7 +245,7 @@ export async function sourcesView(main, current) {
     }
     if (!current()) return;
     const now = JSON.stringify([data, uploads, accounts]);
-    const typing = main.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
+    const typing = main.querySelector('.choice') || (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
     if (now !== last && !(typing && last)) {
       last = now;
       const folds = () => [...main.querySelectorAll('.source')].flatMap((n, i) => [...n.querySelectorAll('details')].map((d, k) => [`${i}-${k}`, d]));
@@ -215,7 +257,7 @@ export async function sourcesView(main, current) {
         .sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2) || (a.kind === 'files') - (b.kind === 'files'));
       main.replaceChildren(
         h('header', { class: 'page-top' }, h('h1', null, 'Data sources'),
-          h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, 'Add data source')),
+          h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, glyph(icons.plus), 'Add data source')),
         uploads.enabled && drop(uploads, again) || '',
         ...list.map((s) => card(s, kinds[s.kind], accounts, again)));
       for (const [id, d] of folds()) if (unfolded.has(id)) d.open = true;  // a new answer must not close what you read

@@ -48,6 +48,7 @@ def coin_row(entry):
 class HomeAssistant(Source):
     kind = "homeassistant"
     title = "Home Assistant"
+    site = "home-assistant.io"
     about = ("Balance sensors for bank accounts (FinTS, Enable Banking) and crypto wallets, and share prices. "
              "Needs a long-lived access token.")
     every = 10

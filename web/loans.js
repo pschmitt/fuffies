@@ -1,5 +1,7 @@
 // Loans: the part on the Plan page, a page for each loan, and what a change would bring.
+import { icons } from './art.js';
 import { key, steps, tip } from './charts.js';
+import { icon } from './icon.js';
 import { asTyped, Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, rateOf, s, written } from './lib.js';
 import { Schedule, whatIf } from './loan.js';
 import { app, attempt, big, draw, field, figureField, head, problem, sheet } from './ui.js';
@@ -41,7 +43,7 @@ export function loansPart() {
   const show = (data) => part.replaceChildren(...[
     head('Loans', h('button', { class: 'more', onclick: () => openTerms() }, 'Add loan')),
     data.loans.length ? h('ul', { class: 'spend' }, data.loans.map((l) => h('li', null, h('a', { href: `/loans/${l.id}` },
-      h('span', null, l.terms.name), h('span', { class: 'amount' }, euros(l.debt), h('span', { class: 'small quiet' }, ' remaining')),
+      icon(l.terms.name, null, '', icons.house), h('span', null, l.terms.name), h('span', { class: 'amount' }, euros(l.debt), h('span', { class: 'small quiet' }, ' remaining')),
       h('span', { class: 'track tall', role: 'img', 'aria-label': `${share(l.share)} repaid` }, h('b', { class: 'kept', '--w': `${l.share * 100}%` })),
       h('span', { class: 'small quiet' }, l.next ? `Next instalment ${cents(l.next.payment)} on ${dayFull(l.next.date)}` : 'Repaid'),
       h('span', { class: 'small quiet right' }, l.next && `until ${monthYear(l.end)}`)))))

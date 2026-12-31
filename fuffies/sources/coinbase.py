@@ -54,6 +54,7 @@ def read_key(name, text):
 class Coinbase(Source):
     kind = "coinbase"
     title = "Coinbase"
+    site = "coinbase.com"
     about = "Balances of your Coinbase account. Needs a view-only API key from the Coinbase Developer Platform."
     fields = (
         Field("name", "API key name", needed=False,

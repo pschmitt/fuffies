@@ -381,6 +381,19 @@ def test_brandfetch_hits_stay_in_memory(start, monkeypatch):
     assert logos.url("found.example").startswith("https://cdn.brandfetch.io/domain/found.example/")
 
 
+def test_data_sources_have_logos_too(start):
+    client = start()
+    assert all(kind["icon"] is None for kind in client.get("/api/v1/sources").json()["kinds"])
+    looking(client, Provider(), key="pk")
+    client.app.state.data.feed.add_source("browser", "My payments", {"bank": "paypal", "user": "me"})
+    client.app.state.data.feed.add_source("folder", "Statements", {})
+    data = client.get("/api/v1/sources").json()
+    kinds = {kind["kind"]: kind["icon"] for kind in data["kinds"]}
+    assert "home-assistant.io" in kinds["homeassistant"] and kinds["folder"] is None
+    icons = {source["name"]: source["icon"] for source in data["sources"]}
+    assert "paypal.com" in icons["My payments"] and icons["Statements"] is None
+
+
 def test_without_keys_nothing_is_asked(start, monkeypatch, tmp_path):
     client = start()
     logos = client.app.state.logos

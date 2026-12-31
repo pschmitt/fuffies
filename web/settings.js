@@ -1,7 +1,8 @@
+import { icons } from './art.js';
 import { pictureField } from './contacts.js';
 import { Away, call, count, h, local } from './lib.js';
 import { choose, copied, possible, wanted } from './offline.js';
-import { app, attempt, field, figureField, once, problem, sheet, toast } from './ui.js';
+import { app, attempt, field, figureField, glyph, once, problem, sheet, toast } from './ui.js';
 
 export const look = () => { document.documentElement.dataset.look = localStorage.getItem('look') || ''; };
 const when = (seconds) => new Date(seconds * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -28,7 +29,7 @@ function access(tokens) {
     shown.focus(); fresh.scrollIntoView({ block: 'nearest' });
     list.replaceChildren(...(await call('/tokens')).map(line));
   }));
-  return h('details', null, h('summary', null, 'API access'),
+  return h('details', null, h('summary', null, glyph(icons.key), 'API access'),
     h('p', { class: 'small quiet' }, 'Create a token to use the API from scripts and other apps. ', h('a', { href: '/api/v1/openapi.json', target: '_blank' }, 'API documentation')),
     list,
     h('form', { onsubmit: (event) => { event.preventDefault(); make(); } }, field('Token name', name), h('label', { class: 'switch' }, writes, 'Allow changes'), h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Create token'))),
@@ -59,12 +60,12 @@ export async function openSettings(categories) {
   });
   const dialog = sheet('Settings',
     picture.node,
-    h('div', { class: 'buttons' }, h('a', { class: 'more', href: '/contacts', onclick: () => dialog.close() }, 'Manage contacts and icons')),
+    h('div', { class: 'buttons' }, h('a', { class: 'more', href: '/contacts', onclick: () => dialog.close() }, glyph(icons.people), 'Manage contacts and icons')),
     h('form', { onsubmit: (event) => { event.preventDefault(); store(amount.figure()); } },
       field('Monthly budget (€)', amount, 'Leave empty to use this month’s income, or your usual income until it arrives.'),
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'))),
     ...device(),
-    data.rules.length > 0 && h('details', null, h('summary', null, count(data.rules.length, 'category rule')),
+    data.rules.length > 0 && h('details', null, h('summary', null, glyph(icons.tag), count(data.rules.length, 'category rule')),
       h('ul', { class: 'accounts' }, data.rules.map((rule) => {
         const item = h('li', null, h('span', null, rule.name), h('button', { class: 'more', onclick: async () => {
           if (!await attempt(() => call('/rules', { method: 'DELETE', body: rule }))) return;
@@ -81,6 +82,6 @@ export async function openSettings(categories) {
       await local.forget?.(true);
       await self.caches?.delete('shared');
       dialog.close(); app.door();
-    } }, 'Sign out')),
+    } }, glyph(icons.out), 'Sign out')),
     h('p', { class: 'small quiet' }, `Signed in as ${me.name}. Version ${me.version}.`));
 }

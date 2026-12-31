@@ -1,5 +1,5 @@
 // Ctrl K: type a few letters and go to a screen, an account, a contact, a category or a booking.
-import { icons } from './art.js';
+import { emblem, icons } from './art.js';
 import { icon } from './icon.js';
 import { Away, call, dayShort, h, signed } from './lib.js';
 import { openPay } from './pay.js';
@@ -8,7 +8,7 @@ import { app, KINDS, problem, sheet } from './ui.js';
 
 const PLACES = [
   ['Month', '/', icons.month], ['Transactions', '/bookings', icons.bookings], ['Plan', '/plan', icons.plan], ['Wealth', '/wealth', icons.wealth],
-  ['Contacts', '/contacts', icons.bookings], ['Data sources', '/sources', icons.sources, 'add upload a statement connect a bank'],
+  ['Contacts', '/contacts', icons.people], ['Data sources', '/sources', icons.sources, 'add upload a statement connect a bank'],
 ];
 const DEEDS = [['New transfer', () => openPay(), icons.pay, 'pay girocode qr'], ['Settings', () => openSettings(), icons.settings, 'profile picture theme token sign out']];
 const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -87,7 +87,7 @@ export function find() {
   const add = (path, make) => call(path).then((data) => { things = [...things, ...make(data)]; if (input.value.trim()) paint(); }).catch(() => {});
   add('/accounts', (all) => all.map((a) => ({ name: a.title, kind: 'Account', mark: () => icon(a.title, a.icon), run: to(`/bookings?account=${encodeURIComponent(a.id)}`) })));
   add('/contacts', (data) => data.contacts.map((c) => ({ name: c.name, kind: 'Contact', mark: () => icon(c.name, c.icon), run: to(`/bookings?contact=${c.id}`) })));
-  add('/categories', (all) => [...all.expense, ...all.income].map((c) => ({ name: c.name, kind: 'Category', mark: () => icon(c.name), run: to(`/bookings?category=${encodeURIComponent(c.id)}`) })));
+  add('/categories', (all) => [...all.expense, ...all.income].map((c) => ({ name: c.name, kind: 'Category', mark: () => icon(c.name, null, '', emblem(c.id)), run: to(`/bookings?category=${encodeURIComponent(c.id)}`) })));
 }
 
 document.addEventListener('keydown', (event) => {

@@ -84,6 +84,8 @@ export function figureField({ value, read = amountOf, min = 0, max = Infinity, o
   return input;
 }
 
+/** A small drawing in front of words. */
+export const glyph = (drawn, more = '') => h('span', { class: `glyph ${more}`, art: drawn });
 export const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint && h('span', { class: 'small quiet' }, hint));
 export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value]) => h('div', null, h('dt', null, name), h('dd', null, euros(value)))));
 /** The figure of a screen, small enough for its digits to fit. */

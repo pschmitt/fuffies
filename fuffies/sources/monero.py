@@ -18,6 +18,7 @@ def coins(atomic):
 class Monero(Source):
     kind = "monero"
     title = "Monero wallet"
+    site = "getmonero.org"
     about = ("Balance and payments from a monero-wallet-rpc server with an open wallet. "
              "A view-only wallet does not show outgoing payments.")
     every = 60

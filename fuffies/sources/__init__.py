@@ -113,6 +113,7 @@ class Source(ABC):
     kind: str  # the module's short name, stays for ever
     title: str  # "Bank (FinTS)"
     about: str  # one sentence: what you get and what you need
+    site: str = ""  # whose logo stands for it
     every: int = 360  # minutes between two runs
     fields: tuple[Field, ...] = ()
     address: tuple[str, ...] = ("url", "server")  # with another value here, the secrets have to be entered again

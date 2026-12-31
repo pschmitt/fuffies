@@ -1,4 +1,4 @@
-import { icons } from './art.js';
+import { emblem, icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
   Away, BASE, here, inside, SignedOut,
@@ -15,7 +15,7 @@ import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
 import { sourcesView, takeShared } from './sources.js';
-import { app, backClosed, draw, KINDS, once, problem, row, sheet, toast } from './ui.js';
+import { app, backClosed, draw, glyph, KINDS, once, problem, row, sheet, toast } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
 
 const root = document.getElementById('app');
@@ -338,13 +338,13 @@ const openBooking = once(async (id) => {
     } catch (error) { problem(error); }
   };
   const pick = (c) => h('button', {
-    class: 'chip', 'aria-pressed': String(c.id === b.category),
+    class: 'chip with', 'aria-pressed': String(c.id === b.category),
     onclick: () => {
       const all = always.checked && b.samePayee > 1;
       dialog.close();
       save({ category: c.id, always: all }, { category: b.changed ? b.category : null, always: all || b.changed === 'rule' });
     },
-  }, c.name);
+  }, glyph(emblem(c.id)), c.name);
   const dialog = sheet(b.payee,
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), b.note !== b.payee && b.note),

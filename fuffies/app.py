@@ -535,8 +535,14 @@ async def sources(request):
     if request.method == "GET":
         views = await state.current()
         answer = await run_in_threadpool(runner.describe, state.overlay.reports)
+        logos = views.book.logos
+        for k in answer["kinds"]:
+            k["icon"] = logos.url(k["site"]) if logos and k["site"] else None
+        icons = {k["kind"]: k["icon"] for k in answer["kinds"]}
         for s in answer["sources"]:
+            s["icon"] = (views.book.account_icon(None, s["bank"]) if s["bank"] else None) or icons.get(s["kind"])
             for t in s["streams"]:
+                t["icon"] = views.book.account_icon(None, t["currency"] if t["wallet"] else t["name"])
                 t["suggest"] = None
                 if t["account"] is None and not t["wallet"]:
                     hints, place = state.hints, (s["id"], t["key"])
@@ -618,7 +624,7 @@ async def assign_stream(request):
     state, source, data = request.app.state.data, source_of(request), await body_of(request)
     key, account = data.get("key"), data.get("account")
     if (source["id"], key) not in [(s["source"], s["key"]) for s in state.feed.streams()]:
-        raise Problem(404, "this data source has account not found")
+        raise Problem(404, "this data source has no such account")
     if account and account != key and not ACCOUNT.fullmatch(account):
         raise Problem(400, "an account must look like Assets:Bank:Checking")
     state.feed.assign(source["id"], key, account)
