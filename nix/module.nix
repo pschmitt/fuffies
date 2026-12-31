@@ -127,7 +127,7 @@ in
     };
 
     vault = mkOption {
-      type = toml.type;
+      inherit (toml) type;
       default = { };
       example = lib.literalExpression ''
         {
