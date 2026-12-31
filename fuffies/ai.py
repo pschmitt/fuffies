@@ -73,12 +73,21 @@ class Reader:
                     f"That is not right: {problem}. Read the document again and answer with the whole JSON object.")}]
         raise Failed(f"the AI could not read this document reliably: {problem}")
 
+    def _well(self):
+        body = {"model": self.model, "messages": [{"role": "user", "content": "Answer with the word yes."}]}
+        try:
+            with httpx.Client(timeout=60, transport=self.transport) as client:
+                headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+                return client.post(f"{self.url}/chat/completions", json=body, headers=headers).status_code == 200
+        except httpx.HTTPError:
+            return False
+
     def _ask(self, messages):
         body = {"model": self.model, "messages": messages, "temperature": 0,
                 "response_format": {"type": "json_object"}}
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         try:
-            with httpx.Client(timeout=httpx.Timeout(600, connect=20), transport=self.transport) as client:
+            with httpx.Client(timeout=httpx.Timeout(300, connect=20), transport=self.transport) as client:
                 def post(body):
                     return client.post(f"{self.url}/chat/completions", json=body, headers=headers)
                 answer = post(body)
@@ -90,6 +99,11 @@ class Reader:
                     hello = [{"role": "user", "content": "Answer with the word yes."}]
                     if post({"model": self.model, "messages": hello}).status_code == 200:
                         raise Failed("the document is too large for the AI")
+        except httpx.ReadTimeout:
+            # It works on this one for too long. The other documents must not wait for it for ever.
+            if self._well():
+                raise Failed("the AI took too long for this document") from None
+            raise Away("the AI is not responding") from None
         except httpx.HTTPError:
             raise Away("the AI is not responding") from None
         if answer.status_code in (401, 403):

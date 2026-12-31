@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .ledger import BASE
 from .sources import Failed, NeedsYou
+from .vault import Entry, Locked, Vault, entry_of
 
 log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
@@ -24,6 +25,7 @@ KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "H
          "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
+LOCKED = 15  # minutes until the next look at a vault that was locked
 PATIENCE = 6 * 3600  # banks are often away for some hours at night: seconds without a good run before it is a trouble
 
 
@@ -43,6 +45,8 @@ def value_of(value):
     if isinstance(value, dict) and set(value) == {"file"}:
         path = os.path.expandvars(value["file"])
         return Path(path).read_text(encoding="utf-8").strip()
+    if entry := entry_of(value):
+        return entry  # read when the source runs
     return "\n".join(map(str, value)) if isinstance(value, list) else value
 
 
@@ -50,7 +54,7 @@ class Runner:
     def __init__(self, feed, state, inbox, settings=None, address=None):
         self.feed, self.state, self.inbox, self.address = feed, state, inbox, address
         self.kinds, self.busy, self.wake = kinds(), set(), asyncio.Event()
-        self.declared, self.reader = {}, None
+        self.declared, self.reader, self.vault = {}, None, None
         self.watched, self.stop = (), None
         if settings:
             self.declare(tomllib.loads(Path(settings).read_text(encoding="utf-8")))
@@ -64,6 +68,8 @@ class Runner:
         if settings.get("ai"):
             from .ai import Reader
             self.reader = Reader(**{k: value_of(v) for k, v in settings["ai"].items()})
+        if settings.get("vault"):
+            self.vault = Vault(**settings["vault"])
         known = {(s["kind"], s["name"]): s for s in self.feed.sources() if s["fixed"] and s["kind"] != FILES}
         for entry in settings.get("source", ()):
             kind, name = entry.pop("kind"), entry.pop("name")
@@ -140,7 +146,12 @@ class Runner:
         self.feed.change_source(number, ran=time.time(), due=time.time() + kind.every * 60)
         memory = source["memory"]
         try:
-            worker = kind(self.config_of(source), memory)
+            config = self.config_of(source)
+            if any(isinstance(value, Entry) for value in config.values()):
+                if not self.vault:
+                    raise Failed("This source takes its login from rbw, but no vault is set up.")
+                config = await run_in_threadpool(self.vault.fill, config)
+            worker = kind(config, memory)
             found = await run_in_threadpool(worker.fetch, date.today() - BACK, answer)
             await run_in_threadpool(self.take, number, found)
             good = {} if found.missing else {"good": time.time()}
@@ -150,7 +161,8 @@ class Runner:
             question = {"text": need.question, "kind": need.kind, "link": need.link}
             self.feed.change_source(number, state="asks", message="", question=question, memory=memory)
         except Failed as error:
-            self.feed.change_source(number, state="failed", message=str(error), question=None, memory=memory)
+            soon = {"due": time.time() + LOCKED * 60} if isinstance(error, Locked) else {}
+            self.feed.change_source(number, state="failed", message=str(error), question=None, memory=memory, **soon)
         except Exception as error:
             # Only the kind of error: its text may hold an address or an answer of the bank.
             log.error("source %s failed: %s", source["kind"], type(error).__name__, exc_info=log.isEnabledFor(10))

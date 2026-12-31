@@ -8,6 +8,10 @@ let
   cfg = config.services.fuffies;
   inherit (lib) mkOption types;
   toml = pkgs.formats.toml { };
+  homes = [
+    "/home/"
+    "/root/"
+  ];
   isFile = value: lib.isAttrs value && lib.attrNames value == [ "file" ];
   # Secrets reach the service as credentials, only their place is in the store.
   credential =
@@ -30,7 +34,8 @@ let
   settings = {
     source = map (s: s.values) sources;
   }
-  // lib.optionalAttrs (cfg.ai != { }) { ai = hide "ai" cfg.ai; };
+  // lib.optionalAttrs (cfg.ai != { }) { ai = hide "ai" cfg.ai; }
+  // lib.optionalAttrs (cfg.vault != { }) { vault = hide "vault" cfg.vault; };
 in
 {
   options.services.fuffies = {
@@ -121,6 +126,20 @@ in
       description = "OpenAI-compatible server for PDF statements that Fuffies cannot read by itself, such as scans. It gets their full text.";
     };
 
+    vault = mkOption {
+      type = toml.type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          url = "https://vault.example.com:24871";
+          ca.file = "/run/secrets/rbw-ca.pem";
+          cert.file = "/run/secrets/rbw-client.pem";
+          key.file = "/run/secrets/rbw-client-key.pem";
+        }
+      '';
+      description = "Remote API of rbw-agent. Sources can then take a login from the vault: `password.rbw = \"<item id>\"`.";
+    };
+
     logos = {
       logoDevKeyFile = mkOption {
         type = types.nullOr types.path;
@@ -192,7 +211,7 @@ in
       // lib.optionalAttrs (cfg.folders != [ ]) {
         FUFFIES_FOLDERS = lib.concatStringsSep ":" cfg.folders;
       }
-      // lib.optionalAttrs (cfg.sources != [ ] || cfg.ai != { }) {
+      // lib.optionalAttrs (cfg.sources != [ ] || cfg.ai != { } || cfg.vault != { }) {
         FUFFIES_SOURCES = toml.generate "fuffies-sources.toml" settings;
       };
       serviceConfig = {
@@ -202,6 +221,7 @@ in
         ]
         ++ lib.concatMap (s: s.secrets) sources
         ++ secretsOf "ai" cfg.ai
+        ++ secretsOf "vault" cfg.vault
         ++ lib.mapAttrsToList (name: file: "${name}:${file}") logos;
         User = cfg.user;
         Group = cfg.group;
@@ -212,7 +232,22 @@ in
         RestartSec = 3;
 
         ProtectSystem = "strict";
-        ProtectHome = "read-only";
+        # Of the home folders and of other processes it sees nothing but what it was given: when it
+        # runs as the owner of the ledger, their keys and agents must stay out of its reach.
+        ProtectHome = "tmpfs";
+        PrivatePIDs = true;
+        BindReadOnlyPaths = map (path: "-${path}") (
+          lib.filter (path: lib.any (home: lib.hasPrefix home path) homes) (
+            cfg.folders ++ [ (dirOf cfg.ledger) ]
+          )
+        );
+        BindPaths = lib.optional (
+          cfg.inbox != null && lib.any (home: lib.hasPrefix home cfg.inbox) homes
+        ) cfg.inbox;
+        InaccessiblePaths = [
+          "-/run/secrets"
+          "-/run/secrets.d"
+        ];
         ReadWritePaths = lib.optional (cfg.inbox != null) cfg.inbox;
         CapabilityBoundingSet = "";
         LockPersonality = true;

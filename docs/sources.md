@@ -105,6 +105,35 @@ with your bank password.
 }
 ```
 
+### The login from an rbw vault
+
+Instead of a file, a declared source can take its login from
+[rbw](https://github.com/pschmitt/rbw)'s
+[remote API](https://github.com/pschmitt/rbw/blob/main/docs/remote-api.md). Fuffies
+reads it when the source runs and keeps it nowhere. Give Fuffies a client
+certificate of its own, with a policy that allows the fields it needs and nothing
+else:
+
+```sh
+rbw api client create fuffies
+printf '%s\n' 'default:' '  items:' '    "<item id>": [username, password]' > policy.yaml
+rbw api policy import fuffies policy.yaml
+rbw api policy assign '<client id>' fuffies
+```
+
+```nix
+services.fuffies.vault = {
+  url = "https://vault.example.com:24871";
+  ca.file = "/run/secrets/rbw-ca.pem";
+  cert.file = "/run/secrets/rbw-client.pem";
+  key.file = "/run/secrets/rbw-client-key.pem";
+};
+```
+
+In the source, write `user = { rbw = "<item id>"; field = "username"; };` and
+`password.rbw = "<item id>";`. While the vault is locked the source waits and
+looks again every 15 minutes. Fuffies cannot unlock it.
+
 ## Banks without any of these
 
 A program of yours can also sign in to a bank with a browser and download the

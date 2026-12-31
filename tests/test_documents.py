@@ -345,6 +345,8 @@ class Model:
         answer = self.answers.pop(0)
         if isinstance(answer, int):
             return httpx.Response(answer)
+        if isinstance(answer, Exception):
+            raise answer
         text = answer if isinstance(answer, str) else json.dumps({"statements": [answer]})
         return httpx.Response(200, json={"choices": [{"message": {"content": text}, "finish_reason": "stop"}]})
 
@@ -513,6 +515,17 @@ def test_a_long_run_ends_early_and_keeps_what_it_read(tmp_path, monkeypatch):
     assert "1 more file will be read" in found.note and len(model.answers) == 1
     found, _ = look(tmp_path, memory, reader=model.reader())
     assert "will be read" not in found.note and not model.answers
+
+
+def test_a_document_that_takes_too_long_does_not_stop_the_others(tmp_path):
+    put(tmp_path / "a.pdf", pdf(LINES))
+    model = Model(httpx.ReadTimeout("slow"), "yes")
+    found, memory = look(tmp_path, {}, reader=model.reader())
+    assert found.note == "a.pdf could not be read: the AI took too long for this document."
+    assert look(tmp_path, memory, reader=model.reader())[0].note == ""  # not again
+    model = Model(httpx.ReadTimeout("slow"), httpx.ReadTimeout("slow"))
+    found, _ = look(tmp_path, {}, reader=model.reader())
+    assert "the AI is not responding" in found.note
 
 
 def test_a_document_the_ai_refuses_does_not_stop_the_others(tmp_path):
