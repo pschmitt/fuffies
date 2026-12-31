@@ -8,7 +8,9 @@ import csv
 import hashlib
 import html
 import io
+import logging
 import re
+import threading
 import unicodedata
 import zipfile
 import zlib
@@ -18,20 +20,24 @@ from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree
 from xml.parsers import expat
 
+from .pages import read_pages
 from .pay import clean_iban
 from .sources import Failed, Found, Row, Statement
 
+log = logging.getLogger(__name__)
 LARGEST = 25 * 1024 * 1024
 ZIP_MEMBERS, ZIP_BYTES = 300, 100 * 1024 * 1024
 PDF_PAGES = 80
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 
 
-NO_READER = "PDF files need an AI to read them, and none is set up"
+NO_READER = "no AI is set up for PDF files that Fuffies cannot read for sure by itself"
+WAITS = 2  # goes up when Fuffies itself learns to read more PDF files, so that waiting ones are tried again
+PDFIUM = threading.Lock()  # the library is not made for two threads
 
 
 class NoReader(Failed):
-    """The file is fine, but only an AI can read it and none is set up."""
+    """The file is fine, but only an AI might read it and none is set up."""
 
 
 def read(name, content, ai=None):
@@ -914,9 +920,7 @@ def csv_statement(own, part, currency, group, about, header, alone):
 # --- PDF -------------------------------------------------------------------
 
 def read_pdf(content, ai):
-    """The text of a PDF, or pictures of its pages, given to an AI whose answer is checked."""
-    if ai is None:
-        raise NoReader(NO_READER)
+    """Read here if the document proves itself. Else an AI gets its text or pictures, and its answer is checked."""
     from pypdf import PdfReader
     try:
         document = PdfReader(io.BytesIO(content))
@@ -924,14 +928,39 @@ def read_pdf(content, ai):
             raise Failed("the PDF has a password")
         if len(document.pages) > PDF_PAGES:
             raise Failed(f"the PDF has more than {PDF_PAGES} pages")
-        text = "\n\f\n".join(page.extract_text() or "" for page in document.pages)
     except Failed:
         raise
     except Exception:  # pypdf raises many kinds for damaged files
         raise Failed("the PDF is damaged") from None
+    try:
+        return by_ourselves(content)
+    except Failed as error:
+        log.debug("a PDF is not read here: %s", error)
+    if ai is None:
+        raise NoReader(NO_READER)
+    try:
+        text = "\n\f\n".join(page.extract_text() or "" for page in document.pages)
+    except Exception:
+        raise Failed("the PDF is damaged") from None
     if len(re.sub(r"\W", "", text)) >= 100:
         return ai.read(text=text)
     return ai.read(images=pictures(content))
+
+
+def by_ourselves(content):
+    try:
+        import pypdfium2
+    except ImportError:
+        raise Failed("the library for the places of words is missing") from None
+    with PDFIUM:
+        try:
+            document = pypdfium2.PdfDocument(content)
+            try:
+                return read_pages(document)
+            finally:
+                document.close()
+        except (pypdfium2.PdfiumError, OSError, ValueError, ArithmeticError, LookupError) as error:
+            raise Failed(f"the pages cannot be read: {type(error).__name__}") from None
 
 
 def pictures(content):
@@ -941,11 +970,12 @@ def pictures(content):
         raise Failed("the PDF is a scan without text, and this server cannot make pictures of it") from None
     out = []
     try:
-        document = pypdfium2.PdfDocument(content)
-        for page in document:
-            handle = io.BytesIO()
-            page.render(scale=2).to_pil().convert("L").save(handle, "PNG")
-            out.append(handle.getvalue())
+        with PDFIUM:
+            document = pypdfium2.PdfDocument(content)
+            for page in document:
+                handle = io.BytesIO()
+                page.render(scale=2).to_pil().convert("L").save(handle, "PNG")
+                out.append(handle.getvalue())
     except (pypdfium2.PdfiumError, ImportError, OSError, ValueError):
         raise Failed("the pages of the PDF cannot be shown") from None
     return out
@@ -984,14 +1014,14 @@ class Shelf:
 
     def has(self, digest, ai):
         known = self.kept.get(digest)
-        return known is not None and not (known.get("waits") and ai is not None)
+        return known is not None and (not known.get("waits") or known["waits"] == WAITS and ai is None)
 
     def add(self, digest, name, content, ai):
         """Reads a file once. Returns "" or why it failed."""
         try:
             found = read(name, content, ai)
         except NoReader as error:
-            self.kept[digest] = {"waits": True, "statements": []}
+            self.kept[digest] = {"waits": WAITS, "statements": []}
             return str(error)
         except Failed as error:
             if getattr(error, "again", False):  # the AI was away, the file is not to blame

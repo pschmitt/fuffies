@@ -36,8 +36,9 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 - **Data comes in by itself**: bank accounts over FinTS, Enable Banking or Home
   Assistant, watched folders, email attachments, Bitcoin and Monero wallets. See
   [Sources and files](docs/sources.md).
-- **Statements**: CSV, CAMT, MT940, OFX, QIF, and PDF through an AI of your
-  choice, without counting anything twice.
+- **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
+  without counting anything twice. A PDF counts only if its bookings add up to
+  its balances; an AI of your choice can help with scans.
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.

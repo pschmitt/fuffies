@@ -118,7 +118,7 @@ in
           model = "qwen3";
         }
       '';
-      description = "OpenAI-compatible server that reads PDF statements. It gets their full text.";
+      description = "OpenAI-compatible server for PDF statements that Fuffies cannot read by itself, such as scans. It gets their full text.";
     };
 
     logos = {

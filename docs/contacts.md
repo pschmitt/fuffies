@@ -35,7 +35,8 @@ Fuffies takes the first of these:
 
 1. the picture you uploaded (PNG, JPEG or WebP, up to 10 MB)
 2. the logo of the website you entered
-3. a logo it found by the name, for companies
+3. the logo of a company found by its name: some 300 well-known ones are built in,
+   others need a [search](#logo-services)
 4. the first letters of the name
 
 Uploaded pictures are cut to 256 pixels and stored without metadata such as the

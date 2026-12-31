@@ -46,8 +46,8 @@ class Mail(Source):
         Field("password", "Password", kind="secret", hint="Take one for this app only if your mail provider has them."),
         Field("folder", "Folder", default="INBOX", needed=False),
         Field("senders", "Only from", needed=False,
-              hint="Addresses or parts of them, separated by commas. PDF files are only read if this is set, "
-                   "because they go to the AI."),
+              hint="Addresses or parts of them, separated by commas. The AI for PDF files, if there is one, "
+                   "only gets files if this is set."),
     )
 
     def _connect(self):
@@ -141,6 +141,7 @@ class Mail(Source):
         if state != "OK" or raw is None:
             return []
         problems, count = [], 0
+        ai = ai if self._senders() else None  # anybody can send an email, not everything may go to an AI
         for part in email.message_from_bytes(raw, policy=email.policy.default).walk():
             name = Path(str(part.get_filename() or "").replace("\\", "/")).name
             if part.is_multipart() or Path(name).suffix.lower() not in KINDS:
@@ -148,8 +149,6 @@ class Mail(Source):
             try:
                 content = part.get_payload(decode=True) or b""
             except (ValueError, LookupError):
-                continue
-            if content.startswith(b"%PDF") and not self._senders():
                 continue
             count += 1
             if count > FILES:

@@ -19,6 +19,7 @@ from urllib.parse import quote, urlencode
 import httpx
 from starlette.concurrency import run_in_threadpool
 
+from .brands import brand
 from .contacts import fold
 from .ledger import spaced
 
@@ -92,6 +93,16 @@ def compact(text):
 def lookup(name):
     """(domain in the name, key of the search)"""
     return embedded(name), compact(query(name))
+
+
+@lru_cache(50_000)
+def famous(name):
+    """The website of a company that everybody knows, without asking anybody."""
+    words = fold(query(name)).split() or fold(without_prefix(name)).split()
+    site = brand(words)
+    if site is None and COMPANY.search(name):  # "Otto GmbH" is the shop, "Otto Example" is not
+        site = brand(words[:1])
+    return site
 
 
 def could_be_person(name, note=""):
@@ -199,7 +210,7 @@ class Logos:
 
     def known(self, name):
         domain, key = lookup(name)
-        return domain or self.found.get(key, (None,))[0]
+        return domain or self.found.get(key, (None,))[0] or famous(name)
 
     def open(self, views):
         """Names worth a search now: accounts, then what was booked lately, then what is booked often."""
@@ -209,7 +220,9 @@ class Logos:
         for name in [*banks(views), *(name for name, _ in order)]:
             domain, key = lookup(name)
             known = self.found.get(key)
-            if not domain and len(key) > 2 and (known is None or not known[0] and time.time() - known[1] > AGAIN):
+            if domain or famous(name) or len(key) < 3:
+                continue
+            if known is None or not known[0] and time.time() - known[1] > AGAIN:
                 out.setdefault(key, query(name))
         return out
 

@@ -32,10 +32,16 @@ to `/api/v1/uploads`. CAMT.052 to .054, MT940, OFX, QIF, CSV of common banks,
 PDF, and ZIP files of these are read. A file that is ambiguous, for example about
 the order of day and month, is refused with the reason.
 
-PDF files are read by an AI of your choice, any server with an OpenAI-compatible
-API, also one on your own machine. It gets the full text of the statement. Its
-answer counts only if the opening balance plus all bookings is the closing
-balance. Without a configured AI, PDF files are refused.
+Fuffies reads PDF statements by itself, on your server, from where the words
+stand on the page. There is no list of banks: it finds the bookings, the columns
+for money out and in, and the balances in German, English and French. A
+statement counts only if it names its account and the opening balance plus all
+bookings is the closing balance, to the cent.
+
+For the rest, such as scans, you can name an AI: any server with an
+OpenAI-compatible API, also one on your own machine. It gets the full text or
+pictures of the pages, and its answer has to pass the same test. Without an AI,
+these files wait and the source says how many there are.
 
 ## Watched folders
 

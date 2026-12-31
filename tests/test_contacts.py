@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import re
 import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
@@ -16,9 +17,10 @@ from fuffies import auth as auth_module
 from fuffies import logos as search
 from fuffies.app import create_app
 from fuffies.auth import SESSION, Auth
+from fuffies.brands import BRANDS, PLAIN
 from fuffies.contacts import Book, logo_of, match_key
 from fuffies.ledger import iban_in
-from fuffies.logos import Candidate, Logos, could_be_person, lookup, payees, pick, query
+from fuffies.logos import Candidate, Logos, could_be_person, famous, lookup, payees, pick, query
 from fuffies.pictures import square
 from fuffies.sources import Found, Row, Statement
 from fuffies.store import Store, digest
@@ -295,6 +297,21 @@ def test_names_become_searches():
     ("VISA 1234 Paper Lantern", "", False), ("City Gym", "SEPA-Lastschrift Mandatsref 12", False)])
 def test_people_are_not_searched(name, note, person):
     assert could_be_person(name, note) is person
+
+
+@pytest.mark.parametrize("name, site", [
+    ("REWE SAGT DANKE 40123", "rewe.de"), ("VISA 2112 LIDL 0421", "lidl.de"), ("Deutsche Bahn AG", "bahn.de"),
+    ("AMZN Mktp DE*1A2B3", "amazon.com"), ("McDonald's 123", "mcdonalds.com"), ("OTTO GmbH & Co. KG", "otto.de"),
+    ("Saturn Online", "saturn.de"), ("Otto Example", None), ("Example, Douglas", None), ("Rossmann, Robin", None),
+    ("Free Example Lunch", None), ("Corner Market", None), ("", None)])
+def test_famous_names_need_no_search(name, site):
+    assert famous(name) == site
+
+
+def test_famous_names_are_wellformed():
+    assert PLAIN <= set(BRANDS)
+    assert all(re.fullmatch(r"[a-z0-9]+", name) and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", site)
+               for name, site in BRANDS.items())
 
 
 def test_the_hit_must_be_the_company():
