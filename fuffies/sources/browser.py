@@ -147,6 +147,10 @@ class Browser(Source):
             if said and not shelf.kept[digest]["statements"]:
                 del shelf.kept[digest]
                 raise Failed(f"{recipe.title} returned a file that Fuffies cannot read: {said}")
+        days = [row[0] for s in shelf.kept[digest]["statements"] for row in s["rows"]]
+        if days and min(days) < (start - timedelta(days=3)).isoformat():
+            del shelf.kept[digest]
+            raise Failed(f"{recipe.title} returned an export for another period. It was not used.")
         # A newer export from the same day on has all of the older one.
         old = exports.get(start.isoformat())
         exports[start.isoformat()] = digest

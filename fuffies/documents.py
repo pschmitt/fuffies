@@ -894,7 +894,23 @@ def with_fees(group):
         e["amount"] -= sum(map(abs, cost), Decimal(0))
 
 
+def count_pending(group):
+    """PayPal calls some transactions pending that its balance already has. The balance column shows which is true."""
+    if not any(e["pending"] for e in group):
+        return
+    known = [e for e in group if e["balance"] is not None]
+
+    def fits(entries):
+        sums = ([(e["amount"], e["balance"]) for e in entries],
+                [(e["amount"] - sum(abs(c) for c in (e["fee"], e["tax"]) if c), e["balance"]) for e in entries])
+        return len(entries) > 2 and any(chain(s) for s in sums)
+    if not fits([e for e in known if not e["pending"]]) and fits(known):
+        for e in known:
+            e["pending"] = False
+
+
 def csv_statement(own, part, currency, group, about, header, alone):
+    count_pending(group)
     with_fees(group)
     days = [e["day"] for e in group]
     since, until = min(days), max(days)

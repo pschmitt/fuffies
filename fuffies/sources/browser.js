@@ -132,7 +132,18 @@ async ({ page, context, args }) => {
     click: async (step, at) => at.click(),
     fill: async (step, at) => { await at.fill(await day(step.fill === 'since' ? since : until, step.form)); await at.press('Tab'); },
     // Remembers the list of finished exports, to tell the new one from older ones.
-    mark: async (step) => { before = await list(step.mark); },
+    // The page may still be fetching it: it counts once it has not changed for a while.
+    mark: async (step) => {
+      const end = Date.now() + 20000 * pause;
+      let since = Date.now();
+      before = await list(step.mark);
+      while (Date.now() < end && Date.now() - since < (before.count ? 2500 : 8000) * pause) {
+        await page.waitForTimeout(300);
+        const now = await list(step.mark);
+        if (now.count !== before.count || now.first !== before.first) since = Date.now();
+        before = now;
+      }
+    },
     // Waits for the new export at the top of the list. With `take` alone the button is the export itself.
     take: async (step, at) => {
       let button = at;

@@ -31,6 +31,10 @@ SINCE = date.today() - timedelta(days=400)
 SECRETS = ("cluster-key", "hunter2", "ada@example.org")
 
 
+def ago(days):
+    return f"{date.today() - timedelta(days=days):%d.%m.%Y}"
+
+
 def paypal(*rows):
     head = ('"Datum","Uhrzeit","Zeitzone","Name","Typ","Status","Währung","Brutto","Gebühr","Netto",'
             '"Transaktionscode","Guthaben"\n')
@@ -39,10 +43,10 @@ def paypal(*rows):
         f'"{ref}","{left}"\n' for day, name, currency, amount, ref, left in rows)
 
 
-FIRST = paypal(("03.02.2026", "Laden", "EUR", "-30,00", "T1", "70,00"),
-               ("04.02.2026", "Kiosk", "EUR", "-10,00", "T2", "60,00"))
-SECOND = paypal(("04.02.2026", "Kiosk", "EUR", "-10,00", "T2", "60,00"),
-                ("05.02.2026", "Kino", "EUR", "-15,00", "T3", "45,00"))
+FIRST = paypal((ago(3), "Laden", "EUR", "-30,00", "T1", "70,00"),
+               (ago(2), "Kiosk", "EUR", "-10,00", "T2", "60,00"))
+SECOND = paypal((ago(2), "Kiosk", "EUR", "-10,00", "T2", "60,00"),
+                (ago(1), "Kino", "EUR", "-15,00", "T3", "45,00"))
 
 
 class Daemon:
@@ -144,6 +148,14 @@ def test_a_run(source):
         assert len(memory["read"]) == 2 and sum(len(s.rows) for s in found.statements) == 4
 
 
+def test_an_old_export_is_not_taken_for_the_new_one(source):
+    memory = {}
+    old = paypal((ago(500), "Laden", "EUR", "-30,00", "T1", "70,00"))
+    with pytest.raises(Failed, match="another period"):
+        source(Daemon(DONE, file=old), memory).fetch(SINCE)
+    assert not memory["read"]
+
+
 def test_overlapping_exports_add_nothing_twice(source, tmp_path):
     feed, memory = Feed(Store(tmp_path / "db")), {}
     number = feed.add_source("browser", "PayPal", {})
@@ -178,8 +190,8 @@ def test_another_account_starts_from_nothing(source):
 
 
 def test_other_currencies_are_accounts_of_their_own(source):
-    file = paypal(("03.02.2026", "Laden", "EUR", "-30,00", "T1", "70,00"),
-                  ("04.02.2026", "Shop", "USD", "-10,00", "T2", "5,00"))
+    file = paypal((ago(3), "Laden", "EUR", "-30,00", "T1", "70,00"),
+                  (ago(2), "Shop", "USD", "-10,00", "T2", "5,00"))
     found = source(Daemon(DONE, file=file)).fetch(SINCE)
     assert sorted((s.name, s.currency) for s in found.statements) == [("PayPal", "EUR"), ("PayPal USD", "USD")]
 

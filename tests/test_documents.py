@@ -740,3 +740,17 @@ def test_folder_counts_pdfs_nobody_can_read(tmp_path):
     found, _ = look(tmp_path, {})
     assert found.note.startswith("bad.csv could not be read")
     assert found.note.endswith("3 PDF files skipped: not readable without an AI, and no AI is set up.")
+
+
+def test_a_pending_line_the_balance_already_has():
+    """PayPal names a bank deposit pending although its balance counts it."""
+    head = '"Date","Name","Type","Status","Currency","Amount","Fees","Total","Balance","Transaction ID"\n'
+    lines = [("01/03/2026", "Shop", "Payment", "Completed", "-10.00", "-10.00", "A1"),
+             ("01/03/2026", "", "Bank Deposit to PP Account ", "Pending", "10.00", "0.00", "A2"),
+             ("15/03/2026", "Friend", "Mobile Payment", "Completed", "25.00", "25.00", "A3"),
+             ("20/03/2026", "Cinema", "Payment", "Completed", "-5.00", "20.00", "A4")]
+    text = head + "".join(f'"{d}","{n}","{t}","{s}","EUR","{a}","0.00","{a}","{b}","{i}"\n'
+                          for d, n, t, s, a, b, i in lines)
+    (s,) = read("Download.CSV", text.encode()).statements
+    assert amounts(s) == ["-10.00", "10.00", "25.00", "-5.00"] and s.balance == Decimal("20.00")
+    assert not any(r.pending for r in s.rows)
