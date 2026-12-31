@@ -33,7 +33,7 @@ def read(path):
 
     entries, errors, options = loader.load_file(path)
     out = {"errors": [str(getattr(e, "message", e)) for e in errors], "files": options.get("include") or [path],
-           "opened": [], "closed": [], "prices": [], "transactions": []}
+           "opened": [], "closed": [], "prices": [], "names": {}, "transactions": []}
     for entry in entries:
         day = entry.date.isoformat()
         if isinstance(entry, data.Transaction):
@@ -47,6 +47,8 @@ def read(path):
             out["opened"].append(entry.account)
         elif isinstance(entry, data.Close):
             out["closed"].append(entry.account)
+        elif isinstance(entry, data.Commodity) and (entry.meta or {}).get("name"):
+            out["names"][entry.currency] = str(entry.meta["name"])
         elif isinstance(entry, data.Price) and entry.amount.currency == BASE:
             out["prices"].append([day, entry.currency, str(entry.amount.number)])
     return out

@@ -164,7 +164,7 @@ def get_bookings(request, views):
 def get_booking(request, views):
     booking = views.booking(request.path_params["id"])
     if booking is None:
-        raise Problem(404, "no such booking")
+        raise Problem(404, "transaction not found")
     return views.details(booking)
 
 
@@ -190,9 +190,9 @@ async def patch_booking(request):
     views = await state.current()
     booking = views.booking(request.path_params["id"])
     if booking is None:
-        raise Problem(404, "no such booking")
+        raise Problem(404, "transaction not found")
     if booking.kind not in ("expense", "income") or not booking.splits:
-        raise Problem(409, "this booking has no category")
+        raise Problem(409, "this transaction cannot have a category")
     data = await body_of(request)
     category = data.get("category")
     if category is not None and category not in views.ledger.categories[booking.kind]:
@@ -201,7 +201,7 @@ async def patch_booking(request):
     if data.get("always"):
         keys, old = views.rule_keys(booking), data.get("before")
         if not keys:
-            raise Problem(409, "this booking names nobody")
+            raise Problem(409, "this transaction has no payee")
         old = old if isinstance(old, dict) else {}
         if any(c is not None and c not in views.ledger.categories[booking.kind] for c in old.values()):
             raise Problem(400, "unknown category")
@@ -257,16 +257,16 @@ async def save_goal(request):
     views = await state.current()
     name, account, due = str(data.get("name") or "").strip()[:80], data.get("account") or None, data.get("due") or None
     if not name:
-        raise Problem(400, "the goal needs a name")
+        raise Problem(400, "enter a name for the goal")
     if account is not None and account not in views.account_names:
         raise Problem(400, "unknown account")
     try:
         due = date.fromisoformat(due).isoformat() if due else None
     except (ValueError, TypeError):
-        raise Problem(400, "due must be a day like 2027-06-30") from None
+        raise Problem(400, "due must be a date like 2027-06-30") from None
     number = request.path_params.get("id")
     if number is not None and number not in [g["id"] for g in state.store.goals()]:
-        raise Problem(404, "no such goal")
+        raise Problem(404, "goal not found")
     saved = state.store.save_goal(number, name, euros(data.get("target"), "target"), account, due)
     return JSONResponse({"id": number or saved}, 200 if number else 201)
 
@@ -279,7 +279,7 @@ async def drop_goal(request):
 def loan_of(request, views):
     loan = next((one for one in views.decided.loans if one["id"] == request.path_params["id"]), None)
     if loan is None:
-        raise Problem(404, "no such loan")
+        raise Problem(404, "loan not found")
     return loan
 
 
@@ -344,7 +344,7 @@ async def pay(request):
         raise Problem(400, str(error)) from None
     if data.get("remember"):
         if request.scope["fuffies.right"] == "read":
-            raise Problem(403, "this token may only read")
+            raise Problem(403, "this token is read-only")
         request.app.state.data.store.remember_recipient(clean_iban(data["iban"]), answer["name"])
     return JSONResponse(answer)
 
@@ -356,7 +356,7 @@ async def uploads(request):
     if request.method == "GET":
         return JSONResponse({"enabled": inbox.folder is not None, "files": await run_in_threadpool(inbox.list)})
     if inbox.folder is None:
-        raise Problem(409, "this server takes no files")
+        raise Problem(409, "file upload is not enabled on this server")
     content = await upload(request, LARGEST, "the file is larger than 25 MB")
     try:
         name = await run_in_threadpool(inbox.add, request.query_params.get("name", ""), content)
@@ -383,7 +383,7 @@ def matches_from(data):
         try:
             key = match_key(kind, value)
         except ValueError as error:
-            raise Problem(400, f"{value or 'an empty match'}: {error}") from None
+            raise Problem(400, f"{value or 'an empty rule'}: {error}") from None
         out[kind, key] = {"kind": kind, "value": key if kind == "iban" else value}
     return list(out.values())
 
@@ -398,7 +398,7 @@ def logo_from(data):
 def contact_of(request):
     contact = next((c for c in request.app.state.data.store.contacts() if c["id"] == request.path_params["id"]), None)
     if contact is None:
-        raise Problem(404, "no such contact")
+        raise Problem(404, "contact not found")
     return contact
 
 
@@ -408,7 +408,7 @@ async def save_contact(request):
     number = contact_of(request)["id"] if "id" in request.path_params else None
     name, kind = " ".join(str(data.get("name") or "").split())[:80], data.get("kind") or KINDS[0]
     if not name:
-        raise Problem(400, "the contact needs a name")
+        raise Problem(400, "enter a name for the contact")
     if kind not in KINDS:
         raise Problem(400, "a contact is a company, a person or own")
     saved = store.save_contact(number, name, kind, logo_from(data), matches_from(data))
@@ -460,7 +460,7 @@ async def account_of(request):
     person(request)
     views, account = await request.app.state.data.current(), request.path_params["id"]
     if account not in views.account_names and account not in [w["id"] for w in views.live.wallets]:
-        raise Problem(404, "no such account")
+        raise Problem(404, "account not found")
     return account
 
 
@@ -486,7 +486,7 @@ async def my_picture(request):
 async def get_picture(request):
     content = await run_in_threadpool(request.app.state.data.store.picture, request.path_params["name"])
     if content is None:
-        raise Problem(404, "no such picture")
+        raise Problem(404, "image not found")
     return Response(content, media_type="image/webp",
                     headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
@@ -496,7 +496,7 @@ async def get_picture(request):
 def source_of(request):
     source = request.app.state.data.feed.source(request.path_params["id"])
     if source is None:
-        raise Problem(404, "no such source")
+        raise Problem(404, "data source not found")
     return source
 
 
@@ -514,7 +514,7 @@ def config_from(kind, given, old=None):
         if not value and f.kind == "secret":
             value = old.get(f.name, "")
             if value and moved:
-                raise Problem(400, f"The address is a new one. Enter this again: {f.label}")
+                raise Problem(400, f"The address has changed. Please enter this again: {f.label}")
         if f.needed and not value and not f.default:
             raise Problem(400, f"{f.label} is missing")
         if f.choices and value and value not in [c[0] for c in f.choices]:
@@ -522,7 +522,7 @@ def config_from(kind, given, old=None):
         config[f.name] = value or f.default
     if kind.kind == "folder" and not any(Path(config["path"]).resolve().is_relative_to(Path(root).resolve())
                                          for root in os.environ.get("FUFFIES_FOLDERS", "").split(":") if root):
-        raise Problem(400, "this server does not let Fuffies read that folder")
+        raise Problem(400, "this folder is not allowed on this server")
     try:
         kind(config, {}).check()
     except Failed as error:
@@ -549,7 +549,7 @@ async def sources(request):
     data = await body_of(request)
     kind = runner.kinds.get(data.get("kind"))
     if kind is None:
-        raise Problem(400, "unknown kind of source")
+        raise Problem(400, "unknown type of data source")
     name = str(data.get("name") or "").strip()[:60] or kind.title
     number = state.feed.add_source(kind.kind, name, config_from(kind, data.get("config") or {}))
     runner.start(number)
@@ -566,7 +566,7 @@ async def change_source(request):
     person(request)
     state, runner, source = request.app.state.data, request.app.state.runner, source_of(request)
     if source["fixed"]:
-        raise Problem(409, "this source is part of the server's configuration")
+        raise Problem(409, "this data source is configured on the server")
     if request.method == "DELETE":
         state.feed.drop_source(source["id"])
         return Response(status_code=204)
@@ -584,7 +584,7 @@ async def change_source(request):
 async def run_source(request):
     source = source_of(request)
     if source["kind"] == FILES:
-        raise Problem(409, "files are read as soon as you add them")
+        raise Problem(409, "files are imported automatically")
     if (await body_of(request)).get("renew") is True:  # ask the bank for a new consent before the old one ends
         person(request)
         memory = {k: v for k, v in source["memory"].items() if k != "session"}
@@ -597,7 +597,7 @@ async def answer_source(request):
     person(request)
     source, text = source_of(request), str((await body_of(request)).get("text") or "").strip()[:200]
     if source["state"] != "asks":
-        raise Problem(409, "this source asks nothing")
+        raise Problem(409, "this data source is not waiting for an answer")
     request.app.state.runner.start(source["id"], text)
     return Response(status_code=202)
 
@@ -606,7 +606,7 @@ async def answer_link(request):
     """The query string a bank sent the user back with."""
     person(request)
     if request.app.state.runner.answer_link(str((await body_of(request)).get("query") or "")[:4000]) is None:
-        raise Problem(404, "no bank connection waits for this")
+        raise Problem(404, "no bank connection is waiting for this")
     return Response(status_code=202)
 
 
@@ -618,9 +618,9 @@ async def assign_stream(request):
     state, source, data = request.app.state.data, source_of(request), await body_of(request)
     key, account = data.get("key"), data.get("account")
     if (source["id"], key) not in [(s["source"], s["key"]) for s in state.feed.streams()]:
-        raise Problem(404, "no such account at this source")
+        raise Problem(404, "this data source has account not found")
     if account and account != key and not ACCOUNT.fullmatch(account):
-        raise Problem(400, "an account looks like Assets:Bank:Checking")
+        raise Problem(400, "an account must look like Assets:Bank:Checking")
     state.feed.assign(source["id"], key, account)
     return Response(status_code=204)
 
@@ -640,7 +640,7 @@ async def tokens(request):
     data = await body_of(request)
     name = str(data.get("name") or "").strip()[:60]
     if not name:
-        raise Problem(400, "the token needs a name")
+        raise Problem(400, "enter a name for the token")
     return JSONResponse({"name": name, "token": store.add_token(name, bool(data.get("writes")))}, 201)
 
 
@@ -650,7 +650,7 @@ async def put_rule(request):
     if category not in (await state.current()).ledger.categories.get(kind if isinstance(kind, str) else "", ()):
         raise Problem(400, "unknown category")
     if not isinstance(payee, str) or not payee.strip() or len(payee) > 200:
-        raise Problem(400, "the rule needs a payee")
+        raise Problem(400, "enter a payee for the rule")
     state.store.set_rule(kind, payee, category)
     return Response(status_code=204)
 
@@ -793,7 +793,7 @@ class Guard:
             if user is None:
                 answer = JSONResponse({"error": "sign in first"}, 401)
             elif writes and user[1] == "read" and scope["path"] != "/api/v1/transfers":  # makes a picture only
-                answer = JSONResponse({"error": "this token may only read"}, 403)
+                answer = JSONResponse({"error": "this token is read-only"}, 403)
             elif (writes and user[1] == "person"
                   and request.headers.get("sec-fetch-site", "same-origin") != "same-origin"):
                 answer = JSONResponse({"error": "wrong origin"}, 403)

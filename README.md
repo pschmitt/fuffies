@@ -11,7 +11,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/month-dark.png">
-  <img src="docs/images/month-light.png" alt="The month: what is left, where it went and the latest bookings, from an invented ledger">
+  <img src="docs/images/month-light.png" alt="The month: what is left, where it went and the latest transactions, from an invented ledger">
 </picture>
 
 Fuffies shows what is left this month, where the money went and what you own.
@@ -24,10 +24,10 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 
 - **The month at a glance**: what is left, what is still to come and where it
   went, next to what you usually spend.
-- **Bookings**: search 20 years of them while you type, by shop, amount, category
+- **Transactions**: search 20 years of them while you type, by shop, amount, category
   or month, sort the open ones and let a rule remember the shop.
 - **Find anything**: `Ctrl K` goes to a page, an account, a contact, a category or a
-  booking.
+  transaction.
 - **Contacts**: your own names, logos and pictures for shops, people and
   accounts.
 - **Plan**: fixed costs found by themselves with their next date, limits per
@@ -39,7 +39,7 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   Assistant, watched folders, email attachments (IMAP or a Bichon archive),
   Bitcoin and Monero wallets. See [Sources and files](docs/sources.md).
 - **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
-  without counting anything twice. A PDF counts only if its bookings add up to
+  without counting anything twice. A PDF counts only if its transactions add up to
   its balances; an AI of your choice can help with scans.
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
@@ -55,7 +55,7 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-dark.png">
-  <img src="docs/images/phones-light.png" alt="Bookings, plan and wealth on a phone">
+  <img src="docs/images/phones-light.png" alt="Transactions, plan and wealth on a phone">
 </picture>
 
 ## Install
@@ -85,7 +85,7 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | [Install](docs/install.md) | NixOS module, settings, sign-in, how the ledger should look |
 | [Container](docs/container.md) | Image for Docker and Podman |
 | [Home Assistant app](home-assistant/DOCS.md) | Installing it in Home Assistant |
-| [Home Assistant integration](https://github.com/pschmitt/homeassistant-fuffies) | sensors for balances, loans and the month, events for bookings |
+| [Home Assistant integration](https://github.com/pschmitt/homeassistant-fuffies) | sensors for balances, loans and the month, events for transactions |
 | [Contacts and logos](docs/contacts.md) | names, matches, logo search and what it sends |
 | [Loans](docs/loans.md) | terms, how the schedule is computed, what if |
 | [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |

@@ -80,6 +80,16 @@ def ledger(today, months=26, seed=50):
              ("Expenses:Uncategorized", eur(19.9)))
         book(month + timedelta(24), "Example Works", "Salary", (checking, eur(2950)), ("Income:Salary", eur(-2950)))
         month = (month + timedelta(32)).replace(day=1)
+    # Two coins and a share with prices; the fund above has none and counts at what it cost.
+    lines += [f'{first} commodity FUND', '  name: "World fund"', f"{first} commodity DE0000000001",
+              '  name: "Harbour Works"', f"{first} open Assets:Coinhouse:Coins", f"{first} open Assets:Broker:Depot"]
+    bought = today - timedelta(200)
+    book(bought, "Coinhouse", "Coins", ("Assets:Coinhouse:Coins", "0.0125 BTC {52000.00 EUR}"),
+         ("Assets:Coinhouse:Coins", "0.31 ETH {2100.00 EUR}"), (savings, eur(-1301)))
+    book(bought, "Broker", "Shares", ("Assets:Broker:Depot", "3.5 DE0000000001 {88.00 EUR}"),
+         ("Assets:Broker:Depot", "2 FUND {100.00 EUR}"), (savings, eur(-508)))
+    lines += [f"{today} price {what} {price} EUR" for what, price in
+              (("BTC", 61250), ("ETH", 1890.5), ("DE0000000001", 97.4))]
     return "\n".join(lines) + "\n"
 
 

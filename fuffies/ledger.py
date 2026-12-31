@@ -205,6 +205,7 @@ class Ledger:
             if root in ("Expenses", "Income"):
                 self.categories["expense" if root == "Expenses" else "income"].add(category_of(account))
         self.closed = set(raw["closed"])
+        self.names = raw.get("names", {})  # of coins and shares, where the ledger tells
         self.prices = defaultdict(lambda: ([], []))
         for day, currency, number in sorted(raw["prices"]):
             days, numbers = self.prices[currency]

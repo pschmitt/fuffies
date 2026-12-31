@@ -176,7 +176,7 @@ def read(text):
             continue
         word = address(words[0]) or (words[0] if extended(words[0]) else None)
         if any(PRIVATE.search(w) for w in words[word is not None:]):
-            raise Failed(f"Line {n} looks like a private key. Never give it to anybody, this app only needs addresses "
+            raise Failed(f"Line {n} looks like a private key. Never share it. Fuffies only needs addresses "
                          "or the extended public key (xpub, ypub, zpub).")
         if word is None:
             strange += words
@@ -184,12 +184,12 @@ def read(text):
         elif word not in [w for w, _ in out]:
             out.append((word, " ".join(words[1:])[:40]))
     if sum(bool(re.fullmatch(r"[a-zA-Z]{3,8}", w)) for w in strange) >= 12:
-        raise Failed("These look like the seed words of a wallet. Never give them to anybody, this app only needs "
+        raise Failed("This looks like a wallet's seed phrase. Never share it. Fuffies only needs "
                      "addresses or the extended public key (xpub, ypub, zpub).")
     if first:
         raise Failed(f"Line {first} is neither a Bitcoin address nor an extended public key (xpub, ypub, zpub).")
     if not out:
-        raise Failed("There is no address and no extended public key yet.")
+        raise Failed("Enter an address or an extended public key.")
     return out
 
 
@@ -200,14 +200,14 @@ def coins(satoshi):
 class Bitcoin(Source):
     kind = "bitcoin"
     title = "Bitcoin wallet"
-    about = "Balance and payments of a wallet, from its addresses or its extended public key. It can never spend."
+    about = "Balance and payments of a wallet, from its addresses or extended public key. Read-only."
     every = 60
     fields = (
         Field("keys", "Addresses or extended public keys", "lines",
               "One per line: an address, or an xpub, ypub or zpub. A name may follow after a space. "
-              "Never a private key or seed words."),
+              "Never enter a private key or seed phrase."),
         Field("server", "Esplora server", needed=False, default=SERVER,
-              hint="This server gets to see your addresses, never the extended key. With one of your own they stay "
+              hint="This server sees your addresses, but never the extended key. With your own server they stay "
                    "private."),
     )
     transport = None  # tests put theirs here
@@ -217,7 +217,7 @@ class Bitcoin(Source):
         """Raises Failed if the values are no good. To be called before they are stored."""
         read(self.config.get("keys") or "")
         if not re.match(r"https?://[^/\s]", self._server()):
-            raise Failed("The address of the server has to start with https:// or http://.")
+            raise Failed("The server address must start with https:// or http://.")
 
     def _server(self):
         return (self.config.get("server") or SERVER).strip().rstrip("/")
@@ -239,7 +239,7 @@ class Bitcoin(Source):
                 if not state["whole"]:
                     notes.append(f"{name} has too many payments to list, so only its balance is shown.")
                 elif not state["txs"]:
-                    notes.append(f"Nothing was ever paid to {name}. For a Taproot wallet, give its addresses instead.")
+                    notes.append(f"{name} has no payments. For a Taproot wallet, enter its addresses instead.")
                 rows = [Row(date.fromisoformat(day), coins(change), note=note, ref=txid, pending=pending)
                         for txid, (day, change, note, pending) in state["txs"].items() if change]
                 rows.sort(key=lambda r: (r.day, r.ref))
@@ -255,15 +255,15 @@ class Bitcoin(Source):
             try:
                 answer = self.client.get(f"{self._server()}/{path}")
             except httpx.HTTPError:
-                raise Failed("The Bitcoin server does not answer.") from None
+                raise Failed("The Bitcoin server is not responding.") from None
             if answer.status_code not in (429, 502, 503, 504):
                 break
             if attempt < 3:
                 time.sleep(self.pause * 2**attempt)
         if answer.status_code == 429:
-            raise Failed("The Bitcoin server got too many questions. The next run tries again.")
+            raise Failed("Too many requests to the Bitcoin server. Fuffies will try again at the next update.")
         if answer.status_code != 200:
-            raise Failed(f"The Bitcoin server answers with error {answer.status_code}.")
+            raise Failed(f"The Bitcoin server returned an error ({answer.status_code}).")
         try:
             return answer.json()
         except ValueError:
@@ -331,7 +331,7 @@ class Bitcoin(Source):
             day = (datetime.fromtimestamp(t["status"]["block_time"]).date().isoformat() if sure
                    else waiting.get(txid) or date.today().isoformat())
             within = spent and all(o.get("scriptpubkey_address") in own for o in t["vout"])
-            txs[txid] = [day, sum(got) - spent, "Moved within the wallet, only the fee is gone" if within else "",
+            txs[txid] = [day, sum(got) - spent, "Moved within the wallet (fee only)" if within else "",
                          not sure]
         if everything:
             state["full"] = time.time()

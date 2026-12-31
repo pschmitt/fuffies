@@ -31,7 +31,7 @@ PDF_PAGES = 80
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 
 
-NO_READER = "no AI is set up for PDF files that Fuffies cannot read for sure by itself"
+NO_READER = "not readable without an AI, and no AI is set up"
 WAITS = 3  # goes up when Fuffies itself learns to read more PDF files, so that waiting ones are tried again
 PDFIUM = threading.Lock()  # the library is not made for two threads
 
@@ -40,7 +40,7 @@ class NoBookings(Failed):
     """An export of a time in which nothing was booked."""
 
     def __init__(self):
-        super().__init__("the table holds no bookings")
+        super().__init__("the table contains no transactions")
 
 
 class NoReader(Failed):
@@ -88,7 +88,7 @@ def decode(content):
             continue
         if "\x00" not in text:
             return text
-    raise Failed("this is not a text file or a kind of document Fuffies knows")
+    raise Failed("this file type is not supported")
 
 
 # --- helpers ---------------------------------------------------------------
@@ -158,9 +158,9 @@ def read_zip(content, ai):
     except (zipfile.BadZipFile, ValueError, NotImplementedError):
         raise Failed("the ZIP file is damaged") from None
     if len(members) > ZIP_MEMBERS:
-        raise Failed(f"the ZIP file holds more than {ZIP_MEMBERS} files")
+        raise Failed(f"the ZIP file contains more than {ZIP_MEMBERS} files")
     if any(m.flag_bits & 1 for m in members):
-        raise Failed("the ZIP file has a password")
+        raise Failed("the ZIP file is password-protected")
     found, problems, size, missing, quiet = Found(), [], 0, 0, False
     for member in members:
         try:
@@ -173,7 +173,7 @@ def read_zip(content, ai):
             raise Failed("the ZIP file is too large once unpacked")
         try:
             if part.startswith(b"PK\x03\x04"):
-                raise Failed("a ZIP file inside a ZIP file")
+                raise Failed("ZIP files inside ZIP files are not supported")
             if part:
                 found.statements += _read(part, ai).statements
         except NoReader as error:
@@ -200,7 +200,7 @@ def read_zip(content, ai):
 def parse_xml(content):
     """The tree of an XML file. Files with a document type are refused: only those can define entities."""
     def refuse(*_):
-        raise Failed("this XML file defines its own document type, a bank's file does not")
+        raise Failed("this XML file contains a document type definition, which is not allowed")
 
     checker = expat.ParserCreate()
     checker.StartDoctypeDeclHandler = refuse
@@ -221,10 +221,10 @@ def camt_amount(node):
     try:
         amount = Decimal((text or "").strip())
     except InvalidOperation:
-        raise Failed("the CAMT file has a booking without an amount") from None
+        raise Failed("the CAMT file has a transaction without an amount") from None
     side = (node.findtext("CdtDbtInd") or "").strip()
     if side not in ("CRDT", "DBIT") or not amount.is_finite():
-        raise Failed("the CAMT file does not say whether an amount came in or went out")
+        raise Failed("the CAMT file does not show whether an amount is a debit or a credit")
     return amount if side == "CRDT" else -amount
 
 
@@ -249,7 +249,7 @@ def camt_rows(entry):
     amount = camt_amount(entry)
     day = camt_day(entry, "BookgDt", "ValDt")
     if day is None:
-        raise Failed("the CAMT file has a booking without a day")
+        raise Failed("the CAMT file has a transaction without a date")
     state = one_line(entry.findtext("Sts/Cd") or entry.findtext("Sts"))
     if state == "INFO":
         return []
@@ -291,14 +291,14 @@ def read_camt(content):
             booked = sum((r.amount for r in rows if not r.pending), Decimal(0))
             fits = opening and closing and opening[1] + booked == closing[1]
             if kind == "Stmt" and opening and closing and not fits:
-                raise Failed("the statement does not add up: its bookings do not lead from the opening to the "
+                raise Failed("the statement does not add up: its transactions do not lead from the opening to the "
                              "closing balance")
             account = node.find("Acct")
             if account is None:
-                raise Failed("the CAMT file names no account")
+                raise Failed("the CAMT file does not contain an account number")
             number = whole(account.findtext("Id/IBAN")) or one_line(account.findtext("Id/Othr/Id"))
             if not number:
-                raise Failed("the CAMT file names no account")
+                raise Failed("the CAMT file does not contain an account number")
             days = [r.day for r in rows]
             since = day_of(node.findtext("FrToDt/FrDtTm")) or day_of(node.findtext("FrToDt/FrDt"))
             until = day_of(node.findtext("FrToDt/ToDtTm")) or day_of(node.findtext("FrToDt/ToDt"))
@@ -331,7 +331,7 @@ def swift_amount(sign, text):
     try:
         amount = Decimal(text.replace(",", ".").rstrip("."))
     except InvalidOperation:
-        raise Failed("the MT940 file has an amount that is no number") from None
+        raise Failed("the MT940 file has an invalid amount") from None
     return -amount if sign in ("D", "RC") else amount
 
 
@@ -340,7 +340,7 @@ def swift_day(text):
         year = int(text[:2])
         return date(2000 + year if year < 80 else 1900 + year, int(text[2:4]), int(text[4:6]))
     except ValueError:
-        raise Failed("the MT940 file has a day that does not exist") from None
+        raise Failed("the MT940 file has an invalid date") from None
 
 
 def swift_text(text):
@@ -382,7 +382,7 @@ def read_mt940(text):
         elif tag == "61":
             hit = re.match(r"(\d{6})(\d{4})?(R?[CD])([A-Z])?([\d,]+)([A-Z][A-Z0-9]{3})?([^\n]*)", value)
             if not hit:
-                raise Failed("the MT940 file has a booking that cannot be read")
+                raise Failed("the MT940 file has a transaction that cannot be read")
             day = swift_day(hit[1])
             if hit[2]:
                 # The booking day has no year: the one next to the value day is meant.
@@ -406,7 +406,7 @@ def join_messages(messages):
         if not (m["opening"] and m["closing"] and m["account"]):
             raise Failed("the MT940 file has a message without an account or a balance")
         if m["opening"][1] + sum((line[1] for line in m["lines"]), Decimal(0)) != m["closing"][1]:
-            raise Failed("the MT940 file does not add up: its bookings do not lead from the opening to the closing "
+            raise Failed("the MT940 file does not add up: its transactions do not lead from the opening to the closing "
                          "balance")
         before = joined[-1] if joined else None
         if before and before["account"] == m["account"] and before["closing"][1:] == m["opening"][1:]:
@@ -455,13 +455,13 @@ def read_ofx(text):
     for block in re.split(r"<(?:CC)?STMTRS>", text, flags=re.I)[1:]:
         account = value(block, "ACCTID")
         if not account:
-            raise Failed("the OFX file names no account")
+            raise Failed("the OFX file does not contain an account number")
         rows = []
         for part in re.split(r"<STMTTRN>", block, flags=re.I)[1:]:
             part = re.split(r"</STMTTRN>|</BANKTRANLIST>|<LEDGERBAL>", part, flags=re.I)[0]
             when, amount = day(part, "DTPOSTED"), number(part, "TRNAMT")
             if when is None or amount is None:
-                raise Failed("the OFX file has a booking without a day or an amount")
+                raise Failed("the OFX file has a transaction without a date or amount")
             payee, note = value(part, "NAME"), value(part, "MEMO")
             rows.append(Row(when, amount, payee, purpose(note), value(part, "FITID")))
         days = [r.day for r in rows]
@@ -476,7 +476,7 @@ def read_ofx(text):
             balance_day=(day(ledger[1], "DTASOF") or until) if balance is not None else None,
             currency=value(block, "CURDEF") or "EUR"))
     if not out:
-        raise Failed("the OFX file holds no statement of an account")
+        raise Failed("the OFX file contains no account statement")
     return out
 
 
@@ -505,10 +505,10 @@ def read_qif(text):
     for r in records:
         day, amount = days(re.sub(r"'\s*", "/", r.get("D", ""))), money(r.get("T") or r.get("U", ""))
         if day is None or amount is None:
-            raise Failed("the QIF file has a booking without a day or an amount")
+            raise Failed("the QIF file has a transaction without a date or amount")
         rows.append(Row(day, amount, one_line(r.get("P")), purpose(r.get("M"))))
     if not rows:
-        raise Failed("the QIF file holds no bookings")
+        raise Failed("the QIF file contains no transactions")
     # Without the name of an account this could be any part of any account.
     return [Statement(
         key=f"file:qif:{account}", name=account or "QIF file", rows=rows,
@@ -537,10 +537,10 @@ class Money:
             else:
                 unsure = unsure or cell
         if len(votes) > 1:
-            raise Failed("the amounts use both a comma and a point for cents: "
+            raise Failed("the amounts use both a comma and a point as decimal separator: "
                          f"“{one_line(votes[','])}” and “{one_line(votes['.'])}”")
         if not votes and unsure:
-            raise Failed(f"the amount “{one_line(unsure)}” can be read in two ways")
+            raise Failed(f"the amount “{one_line(unsure)}” is ambiguous")
         self.decimal = next(iter(votes), ".")
 
     @staticmethod
@@ -580,13 +580,13 @@ class Days:
                  if (m := re.match(r"\s*(\d{1,2})[/-](\d{1,2})[/-]\d{2,4}", cell or ""))]
         day_first, month_first = any(a > 12 for a, _, _ in pairs), any(b > 12 for _, b, _ in pairs)
         if day_first and month_first:
-            raise Failed("the days are written in two different ways")
+            raise Failed("the dates use two different formats")
         if pairs and not day_first and not month_first and language not in ("de", "fr"):
             tomorrow = date.today() + timedelta(days=1)
             late = {first: any((d := self.make(c, first)) and d > tomorrow for _, _, c in pairs)
                     for first in (True, False)}
             if late[True] == late[False]:
-                raise Failed(f"“{one_line(pairs[0][2])}” can be read in two ways: the file does not show whether the "
+                raise Failed(f"“{one_line(pairs[0][2])}” is ambiguous: the file does not show whether the "
                              "day or the month comes first")
             month_first = late[True]
         self.day_first = not month_first
@@ -704,7 +704,7 @@ def table_of(text):
                 before = [["Compte", last[3]], ["Solde", last[0], last[1]]]
                 return before, ["Date", "Montant", "Type", "Numero", "Libelle", "Libelle court"], rows
             break
-    raise Failed("no column names were found: Fuffies needs one line that names the day and the amount")
+    raise Failed("no column headers found: the file needs a header row with a date and an amount")
 
 
 def language_of(header):
@@ -788,7 +788,7 @@ def read_csv(text):
             # Only totals and balances may stand between or below the bookings. Nothing else is left out silently.
             moved = any(Money.bare(cell(row, role)) for role in ("amount", "debit", "credit"))
             if moved and not re.search(r"summe|total|saldo|solde|balance|kontostand", plain(" ".join(row))):
-                raise Failed(f"line {number} below the column names cannot be read")
+                raise Failed(f"line {number} below the header cannot be read")
             rest.append(row)
             ended = bool(table)
     if not table:
@@ -830,11 +830,11 @@ def csv_entry(number, row, cell, roles, days, money, saldo):
     if day is None:
         if pending:
             return None
-        raise Failed(f"line {number} below the column names has no readable day")
+        raise Failed(f"line {number} below the header has no valid date")
     amount, signed = None, False
     debit, credit = money(cell(row, "debit")), money(cell(row, "credit"))
     if debit and credit:
-        raise Failed(f"line {number} below the column names has money going out and coming in")
+        raise Failed(f"line {number} below the header has both a debit and a credit")
     if debit or credit:
         amount, signed = -abs(debit) if debit else credit, True
     else:
@@ -876,7 +876,7 @@ def set_signs(entries, roles):
         if e["side"] in OUT_:
             e["amount"] = -e["amount"]
         elif e["side"] not in IN_:
-            raise Failed(f"line {e['number']} below the column names does not say whether money came in or went out")
+            raise Failed(f"line {e['number']} below the header does not show whether it is a debit or a credit")
 
 
 def with_fees(group):
@@ -889,7 +889,7 @@ def with_fees(group):
         if chain([(e["amount"], e["balance"]) for e, _ in booked]):
             return
     elif not all(c < 0 for cost in costs for c in cost):
-        raise Failed("the file has fees in a column of their own and does not show whether the amounts include them")
+        raise Failed("the file has a separate fee column and does not show whether the amounts include the fees")
     for e, cost in zip(group, costs, strict=True):
         e["amount"] -= sum(map(abs, cost), Decimal(0))
 
@@ -905,7 +905,7 @@ def csv_statement(own, part, currency, group, about, header, alone):
     if len(running) > 1 and len({b for _, b in running}) > 1:
         ends = chain(running)
         if ends is None:
-            raise Failed("the balance column does not fit the amounts: a booking is missing or was read wrongly")
+            raise Failed("the balance column does not match the amounts: a transaction is missing or was misread")
         balance, balance_day = ends[1], max(days)
     elif alone and about["balance"] is not None:
         balance, balance_day = about["balance"], about["balance_day"] or about["made"] or until
@@ -938,7 +938,7 @@ def read_pdf(content, ai):
     try:
         document = PdfReader(io.BytesIO(content))
         if document.is_encrypted and not document.decrypt(""):
-            raise Failed("the PDF has a password")
+            raise Failed("the PDF is password-protected")
         if len(document.pages) > PDF_PAGES:
             raise Failed(f"the PDF has more than {PDF_PAGES} pages")
     except Failed:
@@ -964,7 +964,7 @@ def by_ourselves(content):
     try:
         import pypdfium2
     except ImportError:
-        raise Failed("the library for the places of words is missing") from None
+        raise Failed("a library for reading PDF text is missing") from None
     with PDFIUM:
         try:
             document = pypdfium2.PdfDocument(content)
@@ -980,7 +980,7 @@ def pictures(content):
     try:
         import pypdfium2
     except ImportError:
-        raise Failed("the PDF is a scan without text, and this server cannot make pictures of it") from None
+        raise Failed("the PDF is a scan without text, and this server cannot convert it to images") from None
     out = []
     try:
         with PDFIUM:
@@ -990,7 +990,7 @@ def pictures(content):
                 page.render(scale=2).to_pil().convert("L").save(handle, "PNG")
                 out.append(handle.getvalue())
     except (pypdfium2.PdfiumError, ImportError, OSError, ValueError):
-        raise Failed("the pages of the PDF cannot be shown") from None
+        raise Failed("the PDF pages cannot be converted to images") from None
     return out
 
 

@@ -90,18 +90,18 @@ def doubtful(memory, key, days, start, today=None):
 class FinTS(Source):
     kind = "fints"
     title = "Bank (FinTS)"
-    about = ("Bookings and balances of all accounts of one online banking login at a German bank. "
-             "You need the bank's FinTS address and a product id.")
+    about = ("Transactions and balances of all accounts in your online banking at a German bank. "
+             "Needs the bank's FinTS address and a product ID.")
     every = 360
     fields = (
         Field("bank", "Bank code", hint="BLZ, 8 digits"),
-        Field("url", "FinTS address", hint="Starts with https://, your bank tells it"),
+        Field("url", "FinTS address", hint="Starts with https://. Ask your bank or check its website."),
         Field("user", "User name", hint="As in online banking"),
-        Field("pin", "PIN", "secret", hint="It is sent to the bank only."),
-        Field("product", "Product id", hint="free, from the German Banking Industry Committee: fints.org"),
-        Field("method", "TAN method", hint="Its number, such as 922; empty: the first one the bank offers",
+        Field("pin", "PIN", "secret", hint="Only sent to your bank."),
+        Field("product", "Product ID", hint="Free of charge, register at fints.org"),
+        Field("method", "TAN method", hint="Its number, such as 922. Leave empty for the first one the bank offers.",
               needed=False),
-        Field("medium", "TAN device", hint="Its name at the bank, only if you have several", needed=False),
+        Field("medium", "TAN device", hint="Only needed if you have several devices", needed=False),
     )
 
     def fetch(self, since, answer=None):
@@ -169,8 +169,8 @@ class FinTS(Source):
             return Failed("The bank's server could not be reached.")
         self.memory.pop("client", None)  # perhaps the bank does not know this state any more
         if isinstance(error, FinTSSCARequiredError):
-            return Failed("The bank wants a TAN for this. Enter your TAN method in the settings.")
-        return Failed(f"The bank's answer could not be used ({talk.trouble() or type(error).__name__}).")
+            return Failed("The bank requires a TAN. Enter your TAN method in the settings.")
+        return Failed(f"Unexpected response from the bank ({talk.trouble() or type(error).__name__}).")
 
     # --- what the bank said ------------------------------------------------
 
@@ -193,7 +193,7 @@ class FinTS(Source):
                 complete = listed["ok"] and not doubt and bool(rows or listed["empty"])
                 worth = worth or bool(rows) or complete or balance is not None
                 if not complete:
-                    notes.append(f"The bank did not send all bookings of {name}; that is probably its error.")
+                    notes.append(f"The bank did not send all transactions for {name}. The bank probably has a problem.")
                 amount, currency, day = balance or (None, about.get("currency") or "EUR", None)
                 found.statements.append(Statement(
                     account.iban, name, rows, since=start if complete else None,
@@ -202,7 +202,7 @@ class FinTS(Source):
         if not worth:
             self.memory.pop("client", None)
             codes = talk.trouble()
-            raise Failed("The bank let us in, but showed no account" + (f" ({codes})." if codes else "."))
+            raise Failed("The sign-in worked, but the bank returned no accounts" + (f" ({codes})." if codes else "."))
         found.note = " ".join(notes)
         return found
 
@@ -216,20 +216,20 @@ def offers(about):
 
 def refusal(old):
     if old["ask"] == "locked":
-        return NeedsYou("The bank has locked this access. Unlock it with the bank, then go on.")
+        return NeedsYou("The bank has locked this access. Unlock it with the bank, then continue.")
     if old["ask"] == "ing":
-        return NeedsYou("ING refused the login. Sign in once on its web site, then go on. If the PIN has changed, "
-                        "correct it in the settings first: after three wrong ones the bank locks the access.")
-    return Failed("The bank refused the user name or the PIN. Fuffies does not try again until you correct them, "
-                  "because banks lock the access after three wrong ones.")
+        return NeedsYou("ING refused the login. Sign in once on its website, then continue. If the PIN has changed, "
+                        "update it in the settings first: the bank locks access after three failed attempts.")
+    return Failed("The bank rejected the user name or PIN. Fuffies will not try again until you update them, "
+                  "because banks lock access after three failed attempts.")
 
 
 def question(asked):
     said = f" The bank says: {asked['text']}" if asked["text"] else ""
     if asked["decoupled"]:
-        early = "The bank has not seen your approval yet. " if asked.get("early") else ""
-        return NeedsYou(f"{early}Approve the request in your bank's app, then go on.{said}")
-    return NeedsYou(f"Enter the TAN for your bank.{said}", kind="code")
+        early = "The bank has not received your approval yet. " if asked.get("early") else ""
+        return NeedsYou(f"{early}Approve the request in your bank's app, then continue.{said}")
+    return NeedsYou(f"Enter the TAN from your bank.{said}", kind="code")
 
 
 def plain_booking(data):
@@ -309,7 +309,7 @@ class Talk:
         offered = {k: m for k, m in client.get_tan_mechanisms().items() if k != ONE_STEP}
         if wanted and offered and wanted not in offered:
             names = ", ".join(f"{k} ({m.name})" for k, m in offered.items())
-            raise Failed(f"The bank does not offer you the TAN method {wanted}. It offers: {names}.")
+            raise Failed(f"TAN method {wanted} is not available. Available methods: {names}.")
         if not wanted and client.get_current_tan_mechanism() == ONE_STEP:
             wanted = next((k for k, m in offered.items() if m.tan_process == "2"), None)
         if wanted:
@@ -324,8 +324,8 @@ class Talk:
             return
         names = self._media()
         if len(names) > 1:
-            raise Failed(f"The bank knows several TAN devices of yours: {', '.join(names)}. "
-                         "Enter one of them in the settings.")
+            raise Failed(f"You have several TAN devices: {', '.join(names)}. "
+                         "Choose one in the settings.")
         client.selected_tan_medium = names[0] if names else None
 
     def _media(self):
@@ -397,8 +397,8 @@ class Talk:
 
     def _pause(self, step, challenge, early=False):
         if challenge.challenge_matrix and not challenge.decoupled:
-            raise Failed("The bank sent a picture to scan, which Fuffies cannot show. "
-                         "Enter another TAN method in the settings, best one with an app.")
+            raise Failed("This TAN method uses an image that Fuffies cannot show. "
+                         "Choose another method in the settings, preferably one with an app.")
         line = self.client._standing_dialog
         text = " ".join(re.sub(r"<[^>]*>", " ", str(challenge.challenge or "")).split())[:300]
         self._keep()
@@ -423,8 +423,8 @@ class Talk:
                 result, error = None, problem
             said = set(self.codes[before:])
             if not REFUSED & said and any(c.startswith("9") for c in said):
-                raise Failed("The bank did not accept the TAN or the approval, or it came too late. "
-                             "The next run asks again.")
+                raise Failed("The TAN or approval was rejected or came too late. "
+                             "Fuffies will ask again at the next update.")
             if error:
                 raise error
             return result

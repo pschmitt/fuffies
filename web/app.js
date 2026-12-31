@@ -29,15 +29,15 @@ let visit = 0;
 
 function frame() {
   if (main.isConnected) return;
-  tabs.replaceChildren(...[['/', 'Month', icons.month], ['/bookings', 'Bookings', icons.bookings], ['/plan', 'Plan', icons.plan], ['/wealth', 'Wealth', icons.wealth]]
+  tabs.replaceChildren(...[['/', 'Month', icons.month], ['/bookings', 'Transactions', icons.bookings], ['/plan', 'Plan', icons.plan], ['/wealth', 'Wealth', icons.wealth]]
     .map(([href, name, art]) => h('a', { href }, h('span', { art }), name)));
   root.replaceChildren(
     h('div', { class: 'bar' },
       h('a', { class: 'brand wide', href: '/' }, h('img', { src: asset('icons/logo.svg'), alt: '', width: 40, height: 40 }), 'Fuffies'),
       tabs,
-      h('button', { class: 'icon at-desk', 'aria-label': 'Find', title: 'Find (Ctrl K)', art: icons.search, onclick: () => find() }),
-      h('a', { class: 'icon', 'aria-label': 'Where bookings come from', title: 'Where bookings come from', href: '/sources', art: icons.sources }),
-      h('button', { class: 'icon', 'aria-label': 'Pay someone', title: 'Pay someone', art: icons.pay, onclick: () => openPay() }),
+      h('button', { class: 'icon at-desk', 'aria-label': 'Search', title: 'Search (Ctrl K)', art: icons.search, onclick: () => find() }),
+      h('a', { class: 'icon', 'aria-label': 'Data sources', title: 'Data sources', href: '/sources', art: icons.sources }),
+      h('button', { class: 'icon', 'aria-label': 'New transfer', title: 'New transfer', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
     note, trouble, main);
   mind();
@@ -55,7 +55,7 @@ function door(failed) {
   root.replaceChildren(h('div', { class: 'door' },
     h('img', { src: asset('icons/logo.svg'), alt: '', width: 200, height: 200 }),
     h('h1', { class: 'wide' }, 'Fuffies'),
-    failed ? h('p', { class: 'alarm', role: 'alert' }, 'The sign-in did not work. Try it again.') : h('p', null, 'Where your money goes and what you own.'),
+    failed ? h('p', { class: 'alarm', role: 'alert' }, 'Sign-in failed. Please try again.') : h('p', null, 'Your spending, plans and net worth in one place.'),
     BASE ? h('p', null, 'Open Fuffies from Home Assistant to sign in.') : h('a', { class: 'go', href: '/auth/login' }, 'Sign in')));
 }
 
@@ -84,7 +84,7 @@ async function showMonth(params, mine) {
 }
 
 async function showSources(params, mine) {
-  document.title = 'Sources | Fuffies';
+  document.title = 'Data sources | Fuffies';
   if (params.has('shared')) { history.replaceState(null, '', inside('/sources')); await takeShared(); }
   frame();
   await sourcesView(main, () => mine === visit);
@@ -110,12 +110,12 @@ function warn(troubles) {
   placeTrouble();
   const [first] = troubles;
   if (!first) { trouble.replaceChildren(); return; }
-  const since = first.since ? ` Last fetched ${new Date(first.since * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : '';
+  const since = first.since ? ` Last updated ${new Date(first.since * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : '';
   trouble.replaceChildren(
-    h('p', null, h('strong', null, troubles.length > 1 ? `${troubles.length} sources need a look. ` : first.asks ? `${first.name} needs you. ` : `${first.name} does not work. `),
+    h('p', null, h('strong', null, troubles.length > 1 ? `${troubles.length} data sources need attention. ` : first.asks ? `${first.name} needs your input. ` : `${first.name} could not be updated. `),
       troubles.length > 1 ? troubles.map((t) => t.name).join(', ') : `${first.text}${first.asks ? '' : since}`),
-    h('a', { class: 'more', href: '/sources' }, 'Show'),
-    h('button', { class: 'icon', 'aria-label': 'Hide this for now', title: 'Hide this for now', art: icons.close, onclick: () => { sessionStorage.setItem('hushed', what); placeTrouble(); } }));
+    h('a', { class: 'more', href: '/sources' }, 'View'),
+    h('button', { class: 'icon', 'aria-label': 'Dismiss', title: 'Dismiss', art: icons.close, onclick: () => { sessionStorage.setItem('hushed', what); placeTrouble(); } }));
 }
 
 /** The banner, and a dot on the sources button, while something there needs the user. */
@@ -124,7 +124,7 @@ async function attention() {
     const { count: open, troubles = [] } = await call('/sources/attention');
     if (!local.away) warn(troubles);
     const button = document.querySelector('.bar [href$="/sources"]'); if (!button) return;
-    const name = `Where bookings come from${open ? `, ${count(open, 'thing needs', 'things need')} you` : ''}`;
+    const name = `Data sources${open ? `, ${count(open, 'thing needs', 'things need')} you` : ''}`;
     button.classList.toggle('dot', open > 0); button.title = name; button.setAttribute('aria-label', name);
   } catch { /* the page itself says what is wrong */ }
 }
@@ -181,7 +181,7 @@ async function showWealth(params, mine) {
 // --- bookings --------------------------------------------------------------
 
 async function showBookings(params, mine) {
-  document.title = 'Bookings | Fuffies';
+  document.title = 'Transactions | Fuffies';
   await names();
   if (mine !== visit) return;
   const list = h('div');
@@ -223,12 +223,12 @@ async function showBookings(params, mine) {
   };
   const tell = (data) => {
     const narrow = [...params.keys()].some((key) => key !== 'scope');
-    total.replaceChildren(...(data.total ? [`${count(data.total, 'booking')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
-      h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Save as CSV')] : []));
+    total.replaceChildren(...(data.total ? [`${count(data.total, 'transaction')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
+      h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Export CSV')] : []));
     if (!data.total) {
-      list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'Everything has a category.'
-        : narrow || params.has('scope') ? 'No booking matches this. Try fewer words or another filter.'
-          : ['No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.']));
+      list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'All transactions are categorized.'
+        : narrow || params.has('scope') ? 'No matching transactions. Try fewer words or a different filter.'
+          : ['No transactions yet. ', h('a', { href: '/sources' }, 'Connect a bank or upload a statement'), ' to get started.']));
     }
   };
 
@@ -296,11 +296,11 @@ async function showBookings(params, mine) {
     bar.replaceChildren(...[
       month && chip(monthName(month), true, () => change('month')),
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
-      account && chip(titles.account || 'One account', true, () => change('account')),
-      params.get('contact') && chip(titles.contact || 'One contact', true, () => change('contact')),
-      chip('No category', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),
-      chip('Only mine', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
-      chip('Only shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
+      account && chip(titles.account || 'Account', true, () => change('account')),
+      params.get('contact') && chip(titles.contact || 'Contact', true, () => change('contact')),
+      chip('Uncategorized', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),
+      chip('Personal', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
+      chip('Shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
     ].filter(Boolean));
     if (held) ([...bar.children].find((one) => one.textContent === held) || bar.firstChild).focus();
   };
@@ -308,9 +308,9 @@ async function showBookings(params, mine) {
   if (params.get('account')) call('/accounts').then((all) => { titles.account = all.find((a) => a.id === params.get('account'))?.title; if (mine === visit) chips(); }).catch(() => {});
   let timer;
   main.replaceChildren(
-    h('h1', { class: 'hidden' }, 'Bookings'),
+    h('h1', { class: 'hidden' }, 'Transactions'),
     h('div', { class: 'find' }, h('span', { art: icons.search }), h('input', {
-      type: 'search', placeholder: 'Shop, amount, category or month', 'aria-label': 'Search bookings', autocomplete: 'off', value: params.get('q') || '',
+      type: 'search', placeholder: 'Search transactions', 'aria-label': 'Search transactions', autocomplete: 'off', value: params.get('q') || '',
       oninput: (event) => { const { value } = event.target; clearTimeout(timer); timer = setTimeout(() => mine === visit && change('q', value.trim()), 90); },
       onblur: () => late && address(),
     })),
@@ -332,7 +332,7 @@ const openBooking = once(async (id) => {
   const save = async (body, undo) => {
     try {
       const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-      toast(undo ? `${now.categoryName}${body.always ? `, for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
+      toast(undo ? `${now.categoryName}${body.always ? ` for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
       await refresh(now);
     } catch (error) { problem(error); }
   };
@@ -347,15 +347,15 @@ const openBooking = once(async (id) => {
   const dialog = sheet(b.payee,
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), b.note !== b.payee && b.note),
-    b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `The bank calls it ${b.bankName}`),
+    b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
     h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
     h('p', { class: 'sheet-links' },
-      b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Make a contact'),
+      b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Create contact'),
       b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
-        `${count(b.sameYear, 'booking')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} together`)),
+        `${count(b.sameYear, 'transaction')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)),
     editable && h('div', null,
-      b.samePayee > 1 && h('label', { class: 'switch' }, always, `Same category for all ${b.samePayee} from here, and new ones`),
-      b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Probably'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Probable category' }, b.guesses.map(pick))],
+      b.samePayee > 1 && h('label', { class: 'switch' }, always, `Use for all ${b.samePayee} transactions with this name, and for new ones`),
+      b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))],
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
   dialog.querySelector('.sheet-top').prepend(icon(b.payee, b.icon, 'big'));
 });
@@ -385,7 +385,7 @@ function paint(draw) {
 function missing(error) {
   frame();
   main.replaceChildren(h('div', { class: 'empty', role: 'alert' },
-    h('p', null, error instanceof Away || error instanceof TypeError ? 'No connection, and this page is not in the copy on this device.' : error.message),
+    h('p', null, error instanceof Away || error instanceof TypeError ? 'You are offline, and this page is not saved on this device.' : error.message),
     h('button', { class: 'go', onclick: route }, 'Try again')));
 }
 let onScreen = null; // the address whose screen is drawn

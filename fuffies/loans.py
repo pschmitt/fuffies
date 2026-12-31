@@ -140,7 +140,7 @@ class Schedule:
             before = due
             self._between(due, add_months(self.first, number))
         if self.debt > 0:
-            raise ValueError("At this pace the loan is never paid back.")
+            raise ValueError("With this instalment the loan is never repaid.")
 
     def _first_period(self, start):
         """From the payout to the first instalment, when that is not a month."""
@@ -308,7 +308,7 @@ def what_if(terms, change):
         wanted = date.fromisoformat(change["day"])
         index = next((i for i, r in enumerate(now.rows) if r["day"] >= wanted), None)
         if index is None or index + 1 >= len(now.rows):
-            raise ValueError("The loan is paid back by then.")
+            raise ValueError("The loan is already repaid by then.")
         day = now.rows[index]["day"]
         debt = now.debt_on(day)
         rate = now_rate(terms, day)
@@ -345,7 +345,7 @@ def amount_in(value, what, *, low=Decimal(0), needed_=True, high=10**8):
     except InvalidOperation:
         amount = None
     if amount is None or not amount.is_finite() or not low <= amount <= high:
-        raise ValueError(f"{what}: this is no amount that fits.")
+        raise ValueError(f"{what}: enter a valid amount.")
     return float(amount)
 
 
@@ -358,21 +358,21 @@ def day_in(value, what, needed_=True):
             return day.isoformat()
     except (TypeError, ValueError):
         pass
-    raise ValueError(f"{what}: a day looks like 2027-06-30.")
+    raise ValueError(f"{what}: enter a date like 2027-06-30.")
 
 
 def count_in(value, what, low=1, needed_=True):
     if value in (None, "") and not needed_:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= LONGEST:
-        raise ValueError(f"{what}: this is no number of months that fits.")
+        raise ValueError(f"{what}: enter a valid number of months.")
     return value
 
 
 def one_of(value, choices, what):
     value = value or choices[0]
     if value not in choices:
-        raise ValueError(f"{what}: this is not possible.")
+        raise ValueError(f"{what}: this choice is not valid.")
     return value
 
 
@@ -384,7 +384,7 @@ def list_in(data, name, make):
 
 
 def charge_in(value):
-    return "france" if value == "france" else amount_in(value, "Charge", needed_=False)
+    return "france" if value == "france" else amount_in(value, "Fee", needed_=False)
 
 
 def extra_in(data):
@@ -418,11 +418,11 @@ def clean(data):
     """The terms as they are stored. Raises ValueError with a sentence for the user."""
     name = str(data.get("name") or "").strip()[:80]
     if not name:
-        raise ValueError("The loan needs a name.")
+        raise ValueError("Enter a name for the loan.")
     terms = {
         "name": name, "lender": str(data.get("lender") or "").strip()[:80] or None,
-        "amount": amount_in(data.get("amount"), "Amount borrowed", low=Decimal(1)),
-        "paidOut": day_in(data.get("paidOut"), "Paid out on", False),
+        "amount": amount_in(data.get("amount"), "Loan amount", low=Decimal(1)),
+        "paidOut": day_in(data.get("paidOut"), "Payout date", False),
         "first": day_in(data.get("first"), "First instalment"),
         "days": one_of(data.get("days"), ("365", "360"), "Days"),
         "rate": amount_in(data.get("rate"), "Rate", high=50),
@@ -441,11 +441,11 @@ def clean(data):
             "day": day_in(v.get("day"), "Property"), "value": amount_in(v.get("value"), "Property")}),
         "match": match_in(data.get("match"))}
     if (terms["months"] is None) == (terms["payment"] is None):
-        raise ValueError("Give either the term or the instalment. The other one follows from it.")
+        raise ValueError("Enter either the term or the instalment. The other one is calculated.")
     if terms["months"] and terms["months"] <= terms["interestOnly"]:
         raise ValueError("The term must be longer than the interest-only months.")
     if terms["paidOut"] and terms["paidOut"] >= terms["first"]:
-        raise ValueError("The first instalment comes after the payout.")
+        raise ValueError("The first instalment must be after the payout date.")
     Schedule(terms)  # says so when the terms do not work out
     return terms
 
@@ -469,7 +469,7 @@ def change_in(given):
               "costs": amount_in(given.get("costs") or 0, "Costs"), "charge": charge_in(given.get("charge")),
               "insurance": amount_in(given.get("insurance"), "Insurance", needed_=False)}
     if (change["months"] is None) == (change["payment"] is None):
-        raise ValueError("Give either the term or the instalment. The other one follows from it.")
+        raise ValueError("Enter either the term or the instalment. The other one is calculated.")
     return change
 
 

@@ -6,11 +6,11 @@ import { app, big, draw, facts, fold, head, row } from './ui.js';
 
 function forecast(sum) {
   const pace = sum.spent - sum.usualByNow;
-  const than = Math.abs(pace) < 25 ? `You spent about as much as usual${sum.current ? ' by now' : ''}.`
-    : `${euros(Math.abs(pace))} ${pace > 0 ? 'more' : 'less'} than usual${sum.current ? ' by this day of the month' : ''}.`;
+  const than = Math.abs(pace) < 25 ? `Spending is about the same as usual${sum.current ? ' so far' : ''}.`
+    : `Spending is ${euros(Math.abs(pace))} ${pace > 0 ? 'higher' : 'lower'} than usual${sum.current ? ' at this point in the month' : ''}.`;
   return h('p', { class: 'pace quiet' }, than,
-    sum.toComeCount > 0 && [' ', h('a', { href: '/plan' }, `${count(sum.toComeCount, 'fixed cost')} of ${euros(sum.toCome)}`), ' still to come.'],
-    sum.expected > sum.spent + 25 && ` The month will probably end at ${euros(sum.expected)} spent.`);
+    sum.toComeCount > 0 && [' ', h('a', { href: '/plan' }, `${count(sum.toComeCount, 'fixed cost')}`), ` still to come (${euros(sum.toCome)}).`],
+    sum.expected > sum.spent + 25 && ` Expected total this month: ${euros(sum.expected)}.`);
 }
 
 function spending(sum) {
@@ -21,9 +21,9 @@ function spending(sum) {
   h('span', null, c.name), h('span', { class: 'amount' }, c.limit && h('span', { class: `small ${c.amount > c.limit ? 'alarm' : 'quiet'}` }, `limit ${euros(c.limit)} `), euros(c.amount)),
   h('span', { class: 'track' }, c.amount > 0 && h('b', { class: c.limit && c.amount > c.limit ? 'over' : null, '--w': `${(c.amount / top) * 100}%` }), c.usual > 0 && h('u', { '--u': `${(c.usual / top) * 100}%`, title: `Usually ${euros(c.usual)}` })))));
   return h('section', { class: 'at-spending' },
-    head('Where it went', sum.uncategorised > 0 && h('a', { class: 'more', href: `/bookings?month=${sum.month}&open=1` }, `Sort ${count(sum.uncategorised, 'booking')}`)),
-    h('div', { class: 'key' }, h('span', null, h('i', { '--c': 'var(--out)' }), 'This month'), h('span', null, h('i', { class: 'tick' }), 'Three months before, on average')),
-    items.length ? h('div', { class: 'spend' }, fold(items, 9, ['smaller one', 'smaller ones'])) : h('p', { class: 'empty' }, 'Nothing spent yet.'));
+    head('Spending by category', sum.uncategorised > 0 && h('a', { class: 'more', href: `/bookings?month=${sum.month}&open=1` }, `Categorize ${count(sum.uncategorised, 'transaction')}`)),
+    h('div', { class: 'key' }, h('span', null, h('i', { '--c': 'var(--out)' }), 'This month'), h('span', null, h('i', { class: 'tick' }), 'Average of the 3 months before')),
+    items.length ? h('div', { class: 'spend' }, fold(items, 9, ['smaller one', 'smaller ones'])) : h('p', { class: 'empty' }, 'No spending yet.'));
 }
 
 export function monthView({ summary: sum, months, recent, own }) {
@@ -38,30 +38,30 @@ export function monthView({ summary: sum, months, recent, own }) {
         h('section', { class: `fifty${over ? ' over' : ''}` },
           h('div', { class: 'land', art: landscape }),
           h('div', { class: 'month' },
-            h('button', { class: 'icon', 'aria-label': 'Month before', art: icons.back, onclick: () => app.go(month(-1)) }),
+            h('button', { class: 'icon', 'aria-label': 'Previous month', art: icons.back, onclick: () => app.go(month(-1)) }),
             h('h1', null, monthName(sum.month)),
-            h('button', { class: 'icon', 'aria-label': 'Month after', art: icons.next, disabled: latest, onclick: () => app.go(month(1)) })),
+            h('button', { class: 'icon', 'aria-label': 'Next month', art: icons.next, disabled: latest, onclick: () => app.go(month(1)) })),
           h('p', { class: 'left' },
             big(Math.abs(sum.left)),
-            h('span', null, `${over ? { set: 'over your', usual: 'over your usual income of', income: 'more than came in' }[sum.allowanceSource]
-              : { set: 'left of your', usual: 'left of your usual income of', income: 'left of what came in' }[sum.allowanceSource]}${
+            h('span', null, `${over ? { set: 'over your budget of', usual: 'over your usual income of', income: 'more than this month’s income' }[sum.allowanceSource]
+              : { set: 'left of your budget of', usual: 'left of your usual income of', income: 'left of this month’s income' }[sum.allowanceSource]}${
               sum.allowanceSource === 'income' ? '' : ` ${euros(sum.allowance)}`}`),
             !over && h('span', { class: 'fuffies' }, count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies'))),
           h('div', { class: 'days', role: 'img', 'aria-label': `Day ${sum.day} of ${sum.days}` },
             Array.from({ length: sum.days }, (_, index) => h('i', { class: index < sum.day ? 'past' : null })))),
-        facts([['Came in', sum.income], ['Spent', sum.spent], ['Invested', sum.invested]]),
-        bare ? h('p', { class: 'pace' }, 'No bookings yet. ', h('a', { href: '/sources' }, 'Connect a bank or add a statement'), ' to begin.') : forecast(sum)),
+        facts([['Income', sum.income], ['Spent', sum.spent], ['Invested', sum.invested]]),
+        bare ? h('p', { class: 'pace' }, 'No transactions yet. ', h('a', { href: '/sources' }, 'Connect a bank or upload a statement'), ' to get started.') : forecast(sum)),
       h('section', { class: 'at-latest' },
-        head('Latest bookings', h('a', { class: 'more', href: `/bookings?month=${sum.month}` }, 'All of this month')),
-        recent.length ? recent.map((b) => row(b, true)) : h('p', { class: 'empty' }, 'No bookings this month.'))),
+        head('Recent transactions', h('a', { class: 'more', href: `/bookings?month=${sum.month}` }, 'View all')),
+        recent.length ? recent.map((b) => row(b, true)) : h('p', { class: 'empty' }, 'No transactions this month.'))),
     h('div', null,
       spending(sum),
       sum.shared && h('section', { class: 'shared at-shared' },
         h('h2', null, 'Shared account'),
         h('p', { class: 'big wide' }, euros(sum.shared.balance)),
-        facts([['Spent together', sum.shared.spent], ['You paid in', sum.shared.youPaidIn], ['Others paid in', sum.shared.othersPaidIn]]),
-        h('a', { class: 'more', href: `/bookings?month=${sum.month}&scope=shared` }, 'See its bookings')),
-      own >= sum.note && h('section', { class: 'at-pile' }, head('All you own, in fuffies', h('a', { class: 'more', href: '/wealth' }, euros(own))), pile(own, sum.note)),
-      h('section', { class: 'at-year' }, head('Twelve months'), chart)));
+        facts([['Spent', sum.shared.spent], ['You paid in', sum.shared.youPaidIn], ['Others paid in', sum.shared.othersPaidIn]]),
+        h('a', { class: 'more', href: `/bookings?month=${sum.month}&scope=shared` }, 'View transactions')),
+      own >= sum.note && h('section', { class: 'at-pile' }, head('Your net worth in fuffies', h('a', { class: 'more', href: '/wealth' }, euros(own))), pile(own, sum.note)),
+      h('section', { class: 'at-year' }, head('Last 12 months'), chart)));
   return { view: [view], draw: () => draw(chart, (width) => monthsChart(width, months, sum.month, (m) => { app.go(`/?month=${m}`); scrollTo(0, 0); })) };
 }

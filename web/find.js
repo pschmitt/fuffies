@@ -7,10 +7,10 @@ import { openSettings } from './settings.js';
 import { app, KINDS, problem, sheet } from './ui.js';
 
 const PLACES = [
-  ['Month', '/', icons.month], ['Bookings', '/bookings', icons.bookings], ['Plan', '/plan', icons.plan], ['Wealth', '/wealth', icons.wealth],
-  ['Contacts', '/contacts', icons.bookings], ['Sources', '/sources', icons.sources, 'add a statement connect a bank'],
+  ['Month', '/', icons.month], ['Transactions', '/bookings', icons.bookings], ['Plan', '/plan', icons.plan], ['Wealth', '/wealth', icons.wealth],
+  ['Contacts', '/contacts', icons.bookings], ['Data sources', '/sources', icons.sources, 'add upload a statement connect a bank'],
 ];
-const DEEDS = [['Pay someone', () => openPay(), icons.pay, 'transfer girocode'], ['Settings', () => openSettings(), icons.settings, 'profile picture theme token sign out']];
+const DEEDS = [['New transfer', () => openPay(), icons.pay, 'pay girocode qr'], ['Settings', () => openSettings(), icons.settings, 'profile picture theme token sign out']];
 const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** How well a name fits what was typed: lower is better, null is not at all. */
@@ -41,7 +41,7 @@ export function find() {
 
   const list = h('ul', { id: 'found', role: 'listbox', 'aria-label': 'Results' });
   const input = h('input', {
-    type: 'search', placeholder: 'Page, account, contact, category or booking', 'aria-label': 'Find', autocomplete: 'off', spellcheck: 'false',
+    type: 'search', placeholder: 'Pages, accounts, contacts, categories, transactions', 'aria-label': 'Search', autocomplete: 'off', spellcheck: 'false',
     role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'found', 'aria-autocomplete': 'list',
     oninput: () => { at = 0; bookings = []; paint(); clearTimeout(timer); control.abort(); timer = setTimeout(search, 120); },
     onkeydown: (event) => {
@@ -62,7 +62,7 @@ export function find() {
       ? things.map((thing) => ({ thing, rank: fit(typed, thing.name, thing.more) })).filter((one) => one.rank !== null)
         .sort((a, b) => a.rank - b.rank).slice(0, 8).map((one) => one.thing)
       : things.slice(0, first);
-    if (typed) shown.push(...bookings, { name: `All bookings with “${typed}”`, kind: 'Search', mark: () => art(icons.search), run: to(`/bookings?q=${encodeURIComponent(typed)}`) });
+    if (typed) shown.push(...bookings, { name: `All transactions containing “${typed}”`, kind: 'Search', mark: () => art(icons.search), run: to(`/bookings?q=${encodeURIComponent(typed)}`) });
     list.replaceChildren(...shown.map((one, n) => h('li', {
       id: `found-${n}`, role: 'option', onclick: one.run, onpointermove: () => n !== at && point(n),
     }, one.mark(), h('span', { class: 'who' }, one.name), h('span', { class: 'small quiet' }, one.kind))));
@@ -79,7 +79,7 @@ export function find() {
     } catch (error) { if (error.name !== 'AbortError' && !(error instanceof Away)) problem(error); }
   };
 
-  const dialog = open = sheet('Find', h('div', { class: 'find' }, h('span', { art: icons.search }), input), list);
+  const dialog = open = sheet('Search', h('div', { class: 'find' }, h('span', { art: icons.search }), input), list);
   dialog.classList.add('finder');
   dialog.addEventListener('close', () => { open = null; clearTimeout(timer); control.abort(); });
   paint(); input.focus();

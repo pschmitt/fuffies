@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from . import Failed, Field, Found, Row, Source, Statement, Wallet
+from . import Failed, Field, Found, Price, Row, Source, Statement, Wallet
 from .prices import COINS
 
 
@@ -48,13 +48,14 @@ def coin_row(entry):
 class HomeAssistant(Source):
     kind = "homeassistant"
     title = "Home Assistant"
-    about = "Sensors of bank accounts (FinTS, Enable Banking) and coin wallets. Needs a long-lived access token."
+    about = ("Balance sensors for bank accounts (FinTS, Enable Banking) and crypto wallets, and share prices. "
+             "Needs a long-lived access token.")
     every = 10
     fields = (
         Field("url", "Address", hint="http://homeassistant.local:8123"),
         Field("token", "Access token", "secret"),
-        Field("entities", "Balance sensors", "lines",
-              "One per line, like sensor.checking_balance. You can name the account of your ledger too: "
+        Field("entities", "Sensors", "lines",
+              "One per line, like sensor.checking_balance. You can also set the ledger account: "
               "sensor.checking_balance = Assets:Bank:Checking"),
     )
 
@@ -67,11 +68,11 @@ class HomeAssistant(Source):
                 try:
                     answer = client.get(f"/api/states/{entity}")
                 except httpx.HTTPError as error:
-                    raise Failed("Home Assistant does not answer.") from error
+                    raise Failed("Home Assistant is not responding.") from error
                 if answer.status_code == 401:
-                    raise Failed("Home Assistant refuses the access token.")
+                    raise Failed("Home Assistant rejected the access token.")
                 if answer.status_code == 404:
-                    missing.append(f"There is no {entity}.")
+                    missing.append(f"{entity} does not exist.")
                     continue
                 answer.raise_for_status()
                 state = answer.json()
@@ -80,6 +81,11 @@ class HomeAssistant(Source):
                     if wallet:
                         wallet.account = account
                         found.wallets.append(wallet)
+                    continue
+                if (state.get("attributes") or {}).get("isin"):
+                    price = self.share(entity, state, missing)
+                    if price:
+                        found.prices.append(price)
                     continue
                 statement = self.statement(entity, state, notes, missing)
                 if statement:
@@ -100,13 +106,25 @@ class HomeAssistant(Source):
         try:
             rows = [r for r in map(coin_row, attributes.get("transactions") or []) if r and r.amount]
         except (ValueError, KeyError, TypeError, InvalidOperation):
-            notes.append(f"{name} lists a payment without a day or an amount.")
+            notes.append(f"{name} has a payment without a date or amount.")
             rows = []
         if rows and sum(r.amount for r in rows) != units:
             # Only the newest payments are listed, so the oldest day may be cut in the middle.
             oldest = min(r.day for r in rows)
             rows = [r for r in rows if r.day > oldest]
         return Wallet(key=entity, name=name, currency=attributes["unit_of_measurement"], units=units, rows=rows)
+
+    def share(self, entity, state, missing):
+        """What one share costs. How many there are is the ledger's to say."""
+        attributes = state["attributes"]
+        try:
+            price = Decimal(str(attributes.get("price")))
+        except InvalidOperation:
+            price = Decimal(0)
+        if not price.is_finite() or price <= 0 or attributes.get("unit_of_measurement") != "EUR":
+            missing.append(f"{attributes.get('friendly_name') or entity} has no price in euros.")
+            return None
+        return Price(joined(attributes["isin"]), price, date.today())
 
     def statement(self, entity, state, notes, missing):
         attributes = state.get("attributes", {})
@@ -120,13 +138,13 @@ class HomeAssistant(Source):
         try:
             rows = [r for r in map(row_of, listed or []) if r.amount and r.day <= date.today()]
         except (ValueError, KeyError, InvalidOperation):
-            notes.append(f"{name} lists a booking without a day or an amount.")
+            notes.append(f"{name} has a transaction without a date or amount.")
             return None
         if attributes.get("stale"):
             missing.append(f"Home Assistant could not fetch {name}.")
         left = attributes.get("consent_days_remaining")
         if isinstance(left, int | float) and left < 14:
-            notes.append(f"The consent for {name} ends in {left:.0f} days.")
+            notes.append(f"The consent for {name} expires in {left:.0f} days.")
         # FinTS also shows an empty list when it could not fetch, and both keep old lists on errors.
         good = bool(rows) and not attributes.get("stale")
         reference = attributes.get("reference_date")

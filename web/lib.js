@@ -39,12 +39,17 @@ const exact = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR'
 const plus = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
 const short = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
 const plain = new Intl.NumberFormat(locale, { maximumSignificantDigits: 6 });
-export const number = (value) => plain.format(value);
+// In some places money is written €1,234.50 and other numbers 1.234,5: one app, one way, that of the money.
+const signs = Object.fromEntries(exact.formatToParts(12345.6).map((p) => [p.type, p.value]));
+const alike = (format) => (value) => format.formatToParts(value).map((p) => (['decimal', 'group'].includes(p.type) && signs[p.type]) || p.value).join('');
+export const written = (options) => alike(new Intl.NumberFormat(locale, options));
+export const number = alike(plain);
+const counted = written({});
 export const euros = (value) => whole.format(Math.round(value) || 0);
 export const cents = (value) => exact.format(value);
 export const signed = (value) => plus.format(value);
-export const compact = (value) => short.format(value);
-export const count = (n, one, many = `${one}s`) => `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
+export const compact = alike(short);
+export const count = (n, one, many = `${one}s`) => `${counted(n)} ${n === 1 ? one : many}`;
 
 // 1.234,56 and 1,234.56, and a single separator before three digits means thousands.
 const GROUPED = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,](\d{1,2}))?$/;
@@ -58,8 +63,8 @@ export function amountOf(text) {
 }
 /** A rate: here a single separator is always the decimal one. */
 export const rateOf = (text) => (/^\s*\d+([.,]\d*)?\s*%?\s*$/.test(text) ? parseFloat(text.replace(',', '.')) : NaN);
-const typed = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 6 });
-export const asTyped = (value) => (value === null || value === undefined || value === '' ? '' : typed.format(value));
+const asWritten = written({ useGrouping: false, maximumFractionDigits: 6 });
+export const asTyped = (value) => (value === null || value === undefined || value === '' ? '' : asWritten(value));
 
 const at = (iso) => new Date(`${iso.length === 7 ? `${iso}-01` : iso}T12:00:00`);
 const format = (options) => { const f = new Intl.DateTimeFormat('en-GB', options); return (iso) => f.format(at(iso)); };
@@ -68,6 +73,8 @@ export const monthShort = format({ month: 'short' });
 export const monthYear = format({ month: 'short', year: 'numeric' });
 export const dayShort = format({ day: 'numeric', month: 'short' });
 export const dayFull = format({ day: 'numeric', month: 'long', year: 'numeric' });
+/** Short, with the year only when it is not this one. */
+export const dayNear = (iso) => dayShort(iso) + (iso.slice(0, 4) === String(new Date().getFullYear()) ? '' : ` ${iso.slice(0, 4)}`);
 const weekday = format({ weekday: 'long', day: 'numeric', month: 'long' });
 export const dayName = (iso) => (iso.slice(0, 4) === String(new Date().getFullYear()) ? weekday(iso) : `${weekday(iso)} ${iso.slice(0, 4)}`);
 export function shift(month, by) {
@@ -90,7 +97,7 @@ export async function call(path, { method = 'GET', body, file, signal, wait = tr
   const lost = async () => {
     const answer = await here();
     if (answer !== undefined) return answer;
-    throw new Away(read ? 'No connection, and this is not in the copy on this device.' : 'This needs a connection. Try it again later.');
+    throw new Away(read ? 'You are offline, and this is not saved on this device.' : 'This is not available offline. Try again later.');
   };
   if (local.away) return lost();
   let response;
@@ -113,7 +120,7 @@ export async function call(path, { method = 'GET', body, file, signal, wait = tr
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
+  if (!response.ok) throw new Error(data.error || `Server error (${response.status}).`);
   return data;
 }
 

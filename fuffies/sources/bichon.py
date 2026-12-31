@@ -21,21 +21,21 @@ PAGE = 100
 class Bichon(Source):
     kind = "bichon"
     title = "Email archive (Bichon)"
-    about = "Reads statements attached to emails that your Bichon server has archived."
+    about = "Imports statements attached to emails in your Bichon archive."
     every = 30
     fields = (
         Field("url", "Address", hint="For example https://bichon.example.com"),
-        Field("token", "API token", kind="secret", hint="Of a user who may only read and download."),
-        Field("senders", "Only from", hint="Addresses or parts of them, separated by commas. "
+        Field("token", "API token", kind="secret", hint="Use a token of a user with read and download access only."),
+        Field("senders", "Only from", hint="Email addresses or parts of them, separated by commas. "
                                            "Other emails are never opened."),
     )
     transport = None  # for the tests
 
     def check(self):
         if not re.match(r"https?://[^/\s]", self.config.get("url") or ""):
-            raise Failed("The address of Bichon is missing or not a web address.")
+            raise Failed("The Bichon address is missing or not a valid URL.")
         if not senders(self.config):
-            raise Failed("Name at least one sender.")
+            raise Failed("Enter at least one sender.")
 
     def fetch(self, since: date, answer: str | None = None) -> Found:
         self.check()
@@ -48,11 +48,11 @@ class Bichon(Source):
         try:
             answer = client.request(method, f"/api/v1/{path}", **more)
         except httpx.HTTPError:
-            raise Failed("Bichon does not answer.") from None
+            raise Failed("Bichon is not responding.") from None
         if answer.status_code in (401, 403):
-            raise Failed("Bichon refuses the token, or it may not read this.")
+            raise Failed("Bichon rejected the token, or it has no read access.")
         if answer.status_code != 200:
-            raise Failed(f"Bichon answers with error {answer.status_code}.")
+            raise Failed(f"Bichon returned an error ({answer.status_code}).")
         return answer
 
     def _search(self, client, since):
@@ -71,7 +71,7 @@ class Bichon(Source):
                     found |= {str(m["id"]): (m["date"], int(m["account_id"]), int(m["size"])) for m in items
                               if sender.lower() in str(m["from"]).lower()}
                 except (ValueError, KeyError, TypeError):
-                    raise Failed("Bichon gave an answer that Fuffies does not understand.") from None
+                    raise Failed("Unexpected response from Bichon.") from None
                 if len(items) < PAGE:
                     break
                 page += 1
@@ -86,7 +86,7 @@ class Bichon(Source):
         problems, away = [], ""
         for number, (_, account, size) in new[:MAILS]:
             if size > 2 * LARGEST:
-                problems.append(("A very large email", "it is over the limit"))
+                problems.append(("A very large email", "it exceeds the size limit"))
             else:
                 raw = self._ask(client, "GET", f"download-message/{account}/{quote(number, safe='')}").content
                 try:

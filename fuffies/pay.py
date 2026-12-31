@@ -16,12 +16,12 @@ LENGTHS = dict(pair.split(":") for pair in (
 def clean_iban(text):
     iban = re.sub(r"\s+", "", str(text or "")).upper()
     if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", iban):
-        raise ValueError("this is not an IBAN")
+        raise ValueError("this is not a valid IBAN")
     if len(iban) != int(LENGTHS.get(iban[:2], len(iban))):
-        raise ValueError(f"an IBAN that begins with {iban[:2]} has {LENGTHS[iban[:2]]} characters, not {len(iban)}")
+        raise ValueError(f"an IBAN starting with {iban[:2]} must have {LENGTHS[iban[:2]]} characters, not {len(iban)}")
     digits = "".join(str(int(c, 36)) for c in iban[4:] + iban[:4])
     if int(digits) % 97 != 1:
-        raise ValueError("this IBAN has a typo: its check digits do not fit")
+        raise ValueError("this IBAN is not valid, please check it for typos")
     return iban
 
 
@@ -35,9 +35,9 @@ def one_line(text, longest, what):
 def transfer(data):
     """Checks a transfer and returns it with the dots of its code, row by row."""
     name, iban = one_line(data.get("name"), 70, "the name"), clean_iban(data.get("iban"))
-    text, amount = one_line(data.get("text"), 140, "the text"), data.get("amount")
+    text, amount = one_line(data.get("text"), 140, "the reference"), data.get("amount")
     if not name:
-        raise ValueError("who gets the money?")
+        raise ValueError("enter a recipient")
     if isinstance(amount, bool) or not isinstance(amount, int | float) or not 0.01 <= amount < 1_000_000:
         raise ValueError("the amount must be between 0.01 and 999,999.99 euros")
     # EPC069-12: UTF-8, no BIC, no purpose, no reference. Empty lines at the end are left out.

@@ -1,33 +1,33 @@
 # Contacts and logos
 
 Banks write names in odd ways. A contact gives a shop or a person one name and
-one picture, everywhere in the app: bookings, search, plan and the CSV file.
-Your ledger is not changed, and a booking still shows what the bank calls it.
+one picture, everywhere in the app: transactions, search, plan and the CSV file.
+Your ledger is not changed, and a transaction still shows what the bank calls it.
 
-Open a booking and choose **Make a contact**, or go to **Settings**, then
-**Contacts, names and icons**. Your accounts can get a name and an icon there
+Open a transaction and choose **Create contact**, or go to **Settings**, then
+**Manage contacts and icons**. Your accounts can get a name and an icon there
 too. Your own picture is in the settings.
 
-## Which bookings belong to a contact
+## Which transactions belong to a contact
 
-| Match | Belongs to the contact |
+| Rule | Belongs to the contact |
 |---|---|
-| IBAN | bookings whose other side has this account |
+| IBAN | transactions whose other side has this account |
 | Name | the exact name; case, accents, card and branch numbers do not matter |
 | Words | names that contain these whole words, in this order |
 
 An IBAN counts more than a name, a name more than words, and of several words
-the longest win. A match belongs to one contact: add it to another one and it
+the longest win. A rule belongs to one contact: add it to another one and it
 moves there.
 
-IBAN matches need the IBAN. Bookings have it when
+IBAN rules need the IBAN. Transactions have it when
 
-- a [source](sources.md) reported it, also after the ledger took the booking over,
-- the ledger has `iban` in the booking's metadata, or
-- the booking's text names exactly one valid IBAN.
+- a [source](sources.md) reported it, also after the ledger took the transaction over,
+- the ledger has `iban` in the transaction's metadata, or
+- the transaction's text names exactly one valid IBAN.
 
-A category you gave to all bookings of a name stays with that name. For a
-contact, "Same category for all" covers all of its names, and new ones.
+A category you gave to all transactions of a name stays with that name. For a
+contact, "Use for all transactions with this name" covers all of its names, and new ones.
 
 ## Icons
 
@@ -51,7 +51,7 @@ Without a key, nothing is asked and only letters and your pictures are shown.
 |---|---|---|
 | `services.fuffies.logos.logoDevKeyFile` | `FUFFIES_LOGO_DEV_KEY_FILE` | publishable key of [logo.dev](https://www.logo.dev): shows logos |
 | `services.fuffies.logos.logoDevSecretFile` | `FUFFIES_LOGO_DEV_SECRET_FILE` | its secret key: finds them by name |
-| `services.fuffies.logos.brandfetchIdFile` | `FUFFIES_BRANDFETCH_ID_FILE` | client id of [Brandfetch](https://brandfetch.com): shows and finds |
+| `services.fuffies.logos.brandfetchIdFile` | `FUFFIES_BRANDFETCH_ID_FILE` | client ID of [Brandfetch](https://brandfetch.com): shows and finds |
 
 Each option takes the path of a file with the value. With both services,
 logo.dev shows the logos and Brandfetch helps with the search. The search needs
@@ -61,10 +61,11 @@ a key that shows logos too.
 
 - **The search** sends a shortened name such as "Corner Market" to the services
   you set up. It runs in the background, at most 500 times a day, for names of
-  the last two years and for the banks of your accounts. A result is kept; a
+  the last two years, for the banks of your accounts and for the shares and coins you
+  hold. A result is kept; a
   name nobody knows is tried again after 30 days. What Brandfetch finds is only
   kept until a restart, as its rules ask for.
-- **Never sent**: IBANs, purposes, amounts, and contacts that are a person or you.
+- **Never sent**: IBANs, purposes, amounts, how much you hold, and contacts that are a person or you.
 - **Names that could be a person's** are skipped: two or more words without a
   sign of a company, such as a legal form, a card payment or a direct debit.
   A person with a single name, or one who takes card payments, can slip

@@ -80,14 +80,14 @@ def document(base, shared_category):
             "/me/picture": picture(),
             "/categories": path("Categories a booking can have"),
             "/bookings": path(
-                "Search bookings, newest first", month, query("q", about="words or an amount"),
+                "Search transactions, newest first", month, query("q", about="words or an amount"),
                 query("category", about=f"category id; {shared_category} for payments to the shared account"),
                 query("account"), query("scope", about="own or shared"), query("kind"),
                 query("contact", "integer", "id of a contact"),
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),
             "/bookings/{id}": {
-                **path("One booking", booking),
+                **path("One transaction", booking),
                 **path("Change its category", booking, method="patch", body={
                     "category": {"type": ["string", "null"], "description": "null undoes the change"},
                     "always": {"type": "boolean", "description": "also for every booking with this name"},
@@ -127,7 +127,7 @@ def document(base, shared_category):
                 **path("Files added, newest first"),
                 **path("Add a file; its content is the body", query("name", about="with its ending"), method="post")},
             "/sources": {
-                **path("Where bookings come from, and how each account compares with the ledger"),
+                **path("Data sources, and how each account compares with the ledger"),
                 **path("Connect a source", method="post", body={
                     "kind": {"type": "string"}, "name": {"type": "string"}, "config": {"type": "object"}})},
             "/sources/attention": path("The sources that need you or have not worked for six hours"),

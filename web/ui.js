@@ -18,7 +18,7 @@ export function toast(text, action) {
 export const problem = (error) => {
   if (error instanceof SignedOut) return app.door();
   if (error.name === 'AbortError') return undefined;
-  return toast(error instanceof Away || navigator.onLine ? error.message : 'No connection. This is the last known state.');
+  return toast(error instanceof Away || navigator.onLine ? error.message : 'You are offline. Showing the last saved data.');
 };
 
 /** Runs a change and says what went wrong, if something did. */
@@ -76,8 +76,8 @@ export function figureField({ value, read = amountOf, min = 0, max = Infinity, o
   input.figure = () => (input.value.trim() ? read(input.value) : null);
   input.look = () => {
     const now = input.figure();
-    input.setCustomValidity(now === null ? '' : Number.isNaN(now) ? 'This is no number. Write it like 1200 or 1200.50.'
-      : now < min ? `At least ${asTyped(min)}.` : now > max ? `At most ${asTyped(max)}.` : '');
+    input.setCustomValidity(now === null ? '' : Number.isNaN(now) ? 'Enter a number like 1200 or 1200.50.'
+      : now < min ? `Must be at least ${asTyped(min)}.` : now > max ? `Must be at most ${asTyped(max)}.` : '');
   };
   input.addEventListener('input', () => { input.look(); oninput?.(); });
   input.look();
@@ -91,7 +91,7 @@ export const big = (value, more = '') => { const text = euros(value); return h('
 export const head = (title, ...more) => h('header', null, h('h2', null, title), ...more);
 
 export const KINDS = {
-  transfer: 'Between your accounts', shared: 'To the shared account', invest: 'Invested', unmatched: 'Other side unknown', opening: 'Opening balance',
+  transfer: 'Transfer between your accounts', shared: 'To shared account', invest: 'Invested', unmatched: 'Unknown counterparty', opening: 'Opening balance',
 };
 
 export function row(b, withDay) {
@@ -101,7 +101,7 @@ export function row(b, withDay) {
     icon(b.payee, b.icon),
     h('span', { class: 'who' }, b.payee),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
-    h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Pick a category') : what, withDay && `, ${dayShort(b.date)}`, b.shared && ', shared', b.pending && ', not final yet'));
+    h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, b.shared && ', shared', b.pending && ', pending'));
   node.says = JSON.stringify(b);
   return node;
 }

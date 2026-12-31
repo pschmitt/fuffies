@@ -108,7 +108,7 @@ def test_secrets_are_refused_and_not_repeated(secret):
         with pytest.raises(Failed) as error:
             act()
         text = str(error.value)
-        assert "Never give" in text and not any(w in text for w in secret.split() if len(w) > 4)
+        assert "Never share" in text and not any(w in text for w in secret.split() if len(w) > 4)
     assert source.memory == {}
 
 
@@ -231,7 +231,7 @@ def test_plain_addresses_and_long_lists():
     one, two = found.wallets
     assert len(one.rows) == 121 and one.units == D("0.000011") == sum(r.amount for r in one.rows)
     assert one.rows[-1].amount == D("-0.000001") and "fee" in one.rows[-1].note
-    assert (two.units, two.rows) == (0, []) and "Nothing was ever paid" in found.note
+    assert (two.units, two.rows) == (0, []) and "has no payments" in found.note
 
 
 def test_an_address_with_too_many_payments(monkeypatch):
@@ -242,7 +242,7 @@ def test_an_address_with_too_many_payments(monkeypatch):
 
 
 @pytest.mark.parametrize(("answer", "text"), [
-    (httpx.Response(429), "too many questions"), (httpx.Response(500), "error 500"),
+    (httpx.Response(429), "Too many requests"), (httpx.Response(500), r"error \(500"),
     (httpx.Response(200, text="<html>"), "not an Esplora")])
 def test_server_trouble(answer, text):
     with pytest.raises(Failed, match=text):
@@ -345,12 +345,12 @@ def test_monero():
 
 
 def test_monero_trouble():
-    with pytest.raises(Failed, match="user or the password") as error:
+    with pytest.raises(Failed, match="user name or password") as error:
         xmr(Rpc("me"), user="other", password="invented-word")
     assert "invented-word" not in str(error.value)
     with pytest.raises(Failed, match="no wallet open"):
         xmr(Rpc(get_accounts={"code": -13, "message": "No wallet file"}))
-    with pytest.raises(Failed, match="does not answer"):
+    with pytest.raises(Failed, match="not responding"):
         xmr(Broken(httpx.ConnectError("no")))
     with pytest.raises(Failed, match="not a monero-wallet-rpc"):
         xmr(Broken(httpx.Response(200, text="hello")))
@@ -425,7 +425,7 @@ def test_coinbase(text, public, how):
     assert [(r.ref, r.amount, r.note) for r in btc.rows] == [("t1", D("0.6"), "Bought"), ("t2", D("-0.1"), "Bought")]
     assert eth.rows == []  # its history does not explain the balance
     assert [(s.key, s.balance, s.currency) for s in found.statements] == [("4", D("12.50"), "EUR")]
-    assert "only view" in found.note
+    assert "view-only" in found.note
     # What is sold is reported as nothing, not left out.
     pages["/v2/accounts"][0]["balance"]["amount"] = "0"
     rights["can_trade"] = False
@@ -433,7 +433,7 @@ def test_coinbase(text, public, how):
     assert [w.units for w in found.wallets] == [0, 2] and found.note == ""
 
 
-@pytest.mark.parametrize(("status", "text"), [(401, "refuses"), (403, "may not view"), (500, "error 500")])
+@pytest.mark.parametrize(("status", "text"), [(401, "rejected"), (403, "cannot view"), (500, r"error \(500")])
 def test_coinbase_trouble(status, text):
     source = coinbase.Coinbase({"name": "key", "key": PEM}, {})
     source.transport = httpx.MockTransport(lambda r: httpx.Response(status))

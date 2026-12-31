@@ -8,7 +8,7 @@ BRANDS = {}
 for line in """
 amazon.com amazon amzn amz audible=audible.com
 apple.com apple itunes
-google.com google youtube=youtube.com
+google.com google alphabet youtube=youtube.com
 microsoft.com microsoft msft xbox=xbox.com linkedin=linkedin.com github=github.com
 netflix.com netflix
 spotify.com spotify
@@ -24,6 +24,9 @@ paypal.com paypal
 klarna.com klarna
 vivid.money vivid vividmoney
 getmonero.org xmr monero
+bitcoin.org bitcoin btc
+ethereum.org ethereum
+circle.com eurocoin usdcoin
 wuestenrot.de wuestenrot wustenrot
 post.lu postccp
 banquepopulaire.fr bpalc
@@ -298,7 +301,7 @@ PLAIN = frozenset("""
 action ah alternate bolt booking bosch canda coop cosmos db diba dm douglas dyson ergo free gls globus hermes hm
 huk ing jet jumbo mcdonald miles mvv nike norma nordsee orange otto penny picard proton rv saturn shell sixt spar
 spiegel steam strato subway total tesla thalia toom tui ups valve visa wise wolt zara zurich db bp obi bvg rossmann
-vivid thomann reichelt deichmann hornbach hugendubel leclerc bauhaus samsung disney
+vivid alphabet thomann reichelt deichmann hornbach hugendubel leclerc bauhaus samsung disney
 """.split())
 
 

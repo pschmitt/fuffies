@@ -21,7 +21,7 @@ function tell() {
   const n = waiting().length; const at = copied();
   note.hidden = !local.away;
   const day = at && at.toDateString() !== new Date().toDateString() ? `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ` : '';
-  note.textContent = `No connection. ${at ? `Figures of ${day}${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'This is the last known state.'}${n ? ` ${count(n, 'change')} will be sent later.` : ''}`;
+  note.textContent = `You are offline. ${at ? `Last updated ${day}${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Showing the last saved data.'}${n ? ` ${count(n, 'change')} will be synced later.` : ''}`;
 }
 
 async function open() {
@@ -139,7 +139,7 @@ async function send() {
     }
     kept('waiting', JSON.stringify(waiting().filter((other) => other.id !== one.id || other.category !== one.category)));
   }
-  if (sent || refused) toast(`${sent ? `${count(sent, 'change')} sent.` : ''}${refused ? ` ${count(refused, 'change')} did not fit any more.` : ''}`.trim());
+  if (sent || refused) toast(`${sent ? `${count(sent, 'change')} synced.` : ''}${refused ? ` ${count(refused, 'change')} could not be applied.` : ''}`.trim());
 }
 
 /** Fetches the copy again, at most every quarter of an hour. */

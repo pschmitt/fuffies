@@ -1,4 +1,4 @@
-"""What coins cost in euros: from Kraken, and from CoinGecko if Kraken does not know or does not answer.
+"""What coins cost in euros: from Kraken, and from CoinGecko if Kraken does not know or is not responding.
 
 Only the names of coins go out, never how many there are. Only coins of the list
 below are asked for: a share can have the same short name as some coin, and a
@@ -27,7 +27,16 @@ COINS = {  # CoinGecko's names
     "APT": "aptos", "HBAR": "hedera-hashgraph", "ICP": "internet-computer", "KAS": "kaspa", "SHIB": "shiba-inu",
     "PEPE": "pepe", "WBTC": "wrapped-bitcoin", "STETH": "staked-ether",
 }
+SPELLED = {  # where CoinGecko's name does not read well
+    "XRP": "XRP", "USDC": "USD Coin", "AVAX": "Avalanche", "BNB": "BNB", "POL": "Polygon", "TON": "Toncoin",
+    "TRX": "TRON", "NEAR": "NEAR", "HBAR": "Hedera", "STETH": "Staked Ether",
+}
 DAYS = 700  # Kraken gives 720 candles, CoinGecko 365 days
+
+
+def coin_name(coin):
+    """BTC: Bitcoin. None if it is no coin of the list."""
+    return SPELLED.get(coin) or (COINS[coin].replace("-", " ").title() if coin in COINS else None)
 
 
 def _day(seconds):
@@ -36,8 +45,8 @@ def _day(seconds):
 
 class Prices(Source):
     kind = "prices"
-    title = "Coin prices"
-    about = "Euro prices of coins from Kraken and CoinGecko. They only get to know which coins, not how many."
+    title = "Crypto prices"
+    about = "Prices in euros from Kraken and CoinGecko. They only see which coins you ask for, not your balances."
     every = 60
     fields = ()
     transport = None  # tests put theirs here
@@ -59,9 +68,9 @@ class Prices(Source):
                 asked = min(since.isoformat(), known[0]) if known else since.isoformat()
                 memory[coin] = [asked, max(prices).isoformat()]
         if broken and len(broken) == len(coins):
-            raise Failed("Neither Kraken nor CoinGecko gives a price right now.")
+            raise Failed("Kraken and CoinGecko are not returning prices right now.")
         if broken:
-            found.note = f"No price right now for {', '.join(broken)}."
+            found.note = f"No current price for {', '.join(broken)}."
         return found
 
     def _get(self, url, **params):

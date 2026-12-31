@@ -237,7 +237,7 @@ def test_fints_empty_list_is_not_complete(bank):
         found = FinTS(LOGIN, memory).fetch(LONG_AGO)
         assert found.statements[0].rows == [] and found.statements[0].since is None
         assert found.statements[0].balance == Decimal("1234.5")
-        assert "did not send all bookings" in found.note
+        assert "did not send all transactions" in found.note
 
 
 def test_fints_new_account_without_bookings(bank):
@@ -289,7 +289,7 @@ def test_fints_waits_for_an_approval_in_the_app(bank, step):
     memory = kept(memory)
     with pytest.raises(NeedsYou) as need:
         FinTS(LOGIN, memory).fetch(LONG_AGO, "")
-    assert "not seen your approval" in need.value.question
+    assert "not received your approval" in need.value.question
     bank.approved = True
     memory = kept(memory)
     assert len(FinTS(LOGIN, memory).fetch(LONG_AGO, "").statements[0].rows) == 4
@@ -300,7 +300,7 @@ def test_fints_late_or_wrong_tan(bank):
     bank.tan_for = {"HKIDN"}
     with pytest.raises(NeedsYou):
         FinTS(LOGIN, memory).fetch(LONG_AGO)
-    with pytest.raises(Failed, match="did not accept the TAN"):
+    with pytest.raises(Failed, match="TAN or approval was rejected"):
         FinTS(LOGIN, memory).fetch(LONG_AGO, "1")
     assert "tan" not in memory and "refused" not in memory
     with pytest.raises(NeedsYou):
@@ -315,7 +315,7 @@ def test_fints_late_or_wrong_tan(bank):
 def test_fints_wrong_pin_is_sent_once(bank):
     memory, wrong = {}, {**LOGIN, "pin": "99999"}
     for _ in range(3):
-        with pytest.raises(Failed, match="refused the user name or the PIN") as error:
+        with pytest.raises(Failed, match="rejected the user name or PIN") as error:
             FinTS(wrong, memory).fetch(LONG_AGO)
         assert "99999" not in str(error.value) + json.dumps(memory)
         memory = kept(memory)
@@ -331,7 +331,7 @@ def test_fints_wrong_pin_with_a_known_client(bank):
     FinTS(LOGIN, memory).fetch(LONG_AGO)
     bank.pin, logins = "54321", bank.logins
     for _ in range(3):
-        with pytest.raises(Failed, match="refused the user name or the PIN"):
+        with pytest.raises(Failed, match="rejected the user name or PIN"):
             FinTS(LOGIN, memory).fetch(LONG_AGO)
     assert bank.logins == logins + 1
 
@@ -348,7 +348,7 @@ def test_fints_locked_access_waits_for_the_user(bank):
 
 
 def test_fints_methods_and_devices(bank):
-    with pytest.raises(Failed, match=r"does not offer you the TAN method 911.*922 \(pushTAN\), 923 \(smsTAN\)"):
+    with pytest.raises(Failed, match=r"TAN method 911 is not available.*922 \(pushTAN\), 923 \(smsTAN\)"):
         FinTS({**LOGIN, "method": "911"}, {}).fetch(LONG_AGO)
     assert FinTS({**LOGIN, "method": ""}, {}).fetch(LONG_AGO).statements  # the first method, the only device
     bank.media = 2
@@ -481,14 +481,14 @@ def test_enablebanking_reads_bookings_and_balance(api):
 def test_enablebanking_refuses_a_wrong_state(api):
     memory = {}
     for answer in ("code=good&state=x", "code=good"):
-        with pytest.raises(Failed, match="does not belong"):
+        with pytest.raises(Failed, match="does not match the request"):
             EnableBanking(APPLICATION, memory).fetch(LONG_AGO, answer)
     with pytest.raises(NeedsYou) as first:
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
     with pytest.raises(NeedsYou) as second:  # the same link while it is fresh
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
     assert first.value.link == second.value.link and api.calls.count("/auth") == 1
-    with pytest.raises(Failed, match="does not belong"):
+    with pytest.raises(Failed, match="does not match the request"):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO, "code=good&state=x")
     assert "/sessions" not in api.calls and "session" not in memory
     # The real answer still counts, as a whole address too.
@@ -500,7 +500,7 @@ def test_enablebanking_no_consent(api):
     memory = {}
     with pytest.raises(NeedsYou):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
-    with pytest.raises(Failed, match="did not get your consent"):
+    with pytest.raises(Failed, match="did not give your consent"):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO, f"error=access_denied&state={api.asked['state']}")
     with pytest.raises(NeedsYou):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
@@ -510,7 +510,7 @@ def test_enablebanking_no_consent(api):
 def test_enablebanking_consent_runs_out(api):
     api.valid, memory = timedelta(days=10), {}
     until = datetime.now(UTC) + api.valid
-    assert consent(api, memory).note == f"example bank wants a new consent by {until.day} {until:%B %Y}."
+    assert consent(api, memory).note == f"example bank needs a new consent by {until.day} {until:%B %Y}."
     memory["session"]["until"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     with pytest.raises(NeedsYou):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
@@ -530,25 +530,25 @@ def test_enablebanking_failures_are_plain(api):
     memory = {}
     consent(api, memory)
     api.fail = {"/transactions": (429, "ASPSP_RATE_LIMIT_EXCEEDED")}
-    with pytest.raises(Failed, match="only a few requests a day") as error:
+    with pytest.raises(Failed, match="daily limit") as error:
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
     assert "secret" not in str(error.value) and "session" in memory
     api.fail = {"/transactions": (401, "UNAUTHORIZED")}
-    with pytest.raises(Failed, match="application id or the private key"):
+    with pytest.raises(Failed, match="application ID or the private key"):
         EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
     api.fail = {"/balances": (429, None)}
     found = EnableBanking(APPLICATION, memory).fetch(LONG_AGO)
     assert found.statements[0].since == WINDOW and found.statements[0].balance is None and "Giro" in found.note
-    with pytest.raises(Failed, match="private key cannot be read"):
+    with pytest.raises(Failed, match="private key is not valid"):
         EnableBanking({**APPLICATION, "key": "nonsense"}, {}).fetch(LONG_AGO)
-    with pytest.raises(Failed, match="Did you mean: Example Bank, Example Bank Business"):
+    with pytest.raises(Failed, match="Did you mean Example Bank, Example Bank Business"):
         EnableBanking({**APPLICATION, "bank": "Example"}, {}).fetch(LONG_AGO)
 
 
 def test_settings_are_checked_before_they_are_stored():
     FinTS(LOGIN, {}).check()
     EnableBanking(APPLICATION, {}).check()
-    with pytest.raises(Failed, match="Product id is missing"):
+    with pytest.raises(Failed, match="Product ID is missing"):
         FinTS({**LOGIN, "product": ""}, {}).check()
     with pytest.raises(Failed, match="Bank is missing"):
         EnableBanking({**APPLICATION, "bank": " "}, {}).check()

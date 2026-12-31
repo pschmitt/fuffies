@@ -1,7 +1,7 @@
 # Loans
 
 A loan lives on the **Plan** page. Fuffies computes every instalment from the
-terms in the contract, compares them with the bookings in your ledger, and shows
+terms in the contract, compares them with the transactions in your ledger, and shows
 what an extra repayment, another rate or another bank would change. The ledger
 itself is only read. Loans are kept in the database of the app.
 
@@ -14,9 +14,9 @@ Take these from the contract:
 | Amount, rate | What you borrowed and the **nominal** rate per year. The effective rate (TAEG, Effektivzins) contains costs and gives a wrong schedule. |
 | First instalment | The day the first instalment is due. |
 | Term or instalment | One of them. French contracts state the term, German ones often the instalment: a year's rate plus the initial repayment, divided by 12. |
-| Insurance | The monthly premium (assurance emprunteur). Say so if the insurer collects it and not the bank. A premium that changes over the years gets a start day under "Changes on the way". |
-| Paid out on | Only if the first period is not one month long. |
-| Interest only | Months at the start in which you pay interest only. |
+| Insurance | The monthly premium (assurance emprunteur). Say so if the insurer collects it and not the bank. A premium that changes over the years gets a start day under **Changes**. |
+| Payout date | Only if the first period is not one month long. |
+| Interest-only months | Months at the start in which you pay interest only. |
 
 If the ledger has a regular monthly payment in a category that sounds like a
 loan, the Plan page suggests it. It never guesses the terms.
@@ -48,29 +48,29 @@ by OpenStax.
 
 ## Planned and paid
 
-A booking belongs to a loan when it fits everything you entered: category,
+A transaction belongs to a loan when it fits everything you entered: category,
 account, a text in the name or note, and an amount from and to. It counts for
 the instalment whose day is nearest, at most 15 days away. The loan's page lists
-instalments without a booking, bookings with another amount, and bookings that
-are near no instalment. Instalments before the first booking are not called
+instalments without a transaction, transactions with another amount, and transactions that
+are near no instalment. Instalments before the first transaction are not called
 missing.
 
 ## What if
 
-- **Repay extra**: once, every month or every year.
-- **Another rate**: what happens when the fixed rate ends.
-- **Another bank**: a new loan for the remaining debt from an instalment day
+- **Extra repayment**: once, every month or every year.
+- **New rate**: what happens when the fixed rate ends.
+- **Refinance**: a new loan for the remaining debt from an instalment day
   on. Costs and charges are paid from your own money.
 
 The result counts interest, insurance, fees and charges until both loans are
-paid back. "It has paid for itself" names the day from which you stay ahead. It
+paid back. "It pays for itself from" names the day from which you stay ahead. It
 does not count what the money could have earned elsewhere.
 
-### The charge for repaying early
+### The early repayment fee
 
 - **France**: a lender may ask at most six months' interest on the amount
   repaid, at the average rate of the loan, and at most 3 % of the debt before
-  the repayment. "The most French law allows" takes the lower one, with the
+  the repayment. "Legal maximum in France" takes the lower one, with the
   rate in force on that day. No charge is due when the home is sold because of
   a new place of work, the forced end of a job, or a death. Your contract may
   ask less. Source:
@@ -86,7 +86,7 @@ This is a calculation, not advice.
 ## Property and wealth
 
 Enter a value for the property and the **Wealth** page shows it, the debt and
-the difference. They count in "what you own" only if you switch that on. If two
+the difference. They count only if you turn on **Include in net worth**. If two
 loans paid for one property, enter its value on one of them.
 
 ## API

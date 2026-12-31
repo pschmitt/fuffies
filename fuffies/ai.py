@@ -89,18 +89,18 @@ class Reader:
                     # Too many pages or too much text for it, or is something wrong with the server's settings?
                     hello = [{"role": "user", "content": "Answer with the word yes."}]
                     if post({"model": self.model, "messages": hello}).status_code == 200:
-                        raise Failed("it is too much for the AI")
+                        raise Failed("the document is too large for the AI")
         except httpx.HTTPError:
-            raise Away("the AI does not answer") from None
+            raise Away("the AI is not responding") from None
         if answer.status_code in (401, 403):
-            raise Away("the AI refuses the key")
+            raise Away("the AI rejected the API key")
         if answer.status_code != 200:
-            raise Away(f"the AI answered with error {answer.status_code}")
+            raise Away(f"the AI returned an error ({answer.status_code})")
         try:
             choice = answer.json()["choices"][0]
             text = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError):
-            raise Away("the AI gave an answer Fuffies does not understand") from None
+            raise Away("unexpected response from the AI") from None
         if choice.get("finish_reason") == "length":
             raise Failed("the document is too long for the AI")
         return text if isinstance(text, str) else ""
@@ -138,7 +138,7 @@ def check(answer, text):
     if not isinstance(listed, list) or not all(isinstance(s, dict) for s in listed):
         raise Wrong("“statements” must be a list of objects")
     if not listed:
-        raise Failed("this document is not a statement of an account")
+        raise Failed("this document is not an account statement")
     digits = re.sub(r"[^0-9A-Z]", "", text.upper()) if text is not None else None
     return [statement(s, digits) for s in listed]
 
@@ -150,7 +150,7 @@ def statement(raw, digits):
     opening, closing, start, end = (
         value_of(raw, "opening"), value_of(raw, "closing"), day_of(raw, "start"), day_of(raw, "end"))
     if opening is None or closing is None:
-        raise Failed("the document states no opening and closing balance, so nothing proves that it was read rightly")
+        raise Failed("the document has no opening and closing balance to check the result against")
     if start is None or end is None or start > end:
         raise Wrong("the period is missing")
     out = []
@@ -181,7 +181,7 @@ def statement(raw, digits):
     if not re.fullmatch(r"[A-Z]{3}", currency):
         raise Wrong("“currency” is not a code like EUR")
     if not iban and not number:
-        raise Failed("the document does not name its account")
+        raise Failed("the document does not contain an account number")
     return Statement(
         key=iban or f"file:{number}", name=f"{words_of(raw, 'name', 60) or 'Account'} {(iban or number)[-4:]}",
         rows=out, since=start, until=end, balance=closing, balance_day=end, currency=currency)

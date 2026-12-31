@@ -240,7 +240,12 @@ button.row:hover { background: var(--sunk); }
 .lines a:hover, .lines button:hover { background: var(--sunk); }
 .lines .who { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lines .sum { font-weight: 650; text-align: right; }
-.lines .stack { grid-column: 2 / -1; display: grid; }
+.lines .gain { text-align: right; }
+.holdings { list-style: none; margin: 0 0 10px; padding: 0 0 0 50px; }
+.holdings li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; }
+.lines .holdings li + li { border: 0; }
+.lines .holdings .mark { width: 30px; height: 30px; border-radius: 50%; font-size: .6875rem; }
+.holdings .who, .holdings .sum { font-weight: 500; }
 .lines button .small { grid-column: 2; }
 .right { text-align: right; }
 h3 { font-size: 1rem; font-weight: 700; margin: 24px 0 4px; }

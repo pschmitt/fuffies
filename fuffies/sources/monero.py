@@ -18,14 +18,14 @@ def coins(atomic):
 class Monero(Source):
     kind = "monero"
     title = "Monero wallet"
-    about = ("Balance and payments from a monero-wallet-rpc server with your wallet open. "
-             "A view-only wallet does not see what was spent.")
+    about = ("Balance and payments from a monero-wallet-rpc server with an open wallet. "
+             "A view-only wallet does not show outgoing payments.")
     every = 60
     fields = (
-        Field("server", "Address of monero-wallet-rpc", hint="For example http://localhost:18083"),
+        Field("server", "monero-wallet-rpc address", hint="For example http://localhost:18083"),
         Field("user", "User", needed=False),
         Field("password", "Password", "secret", needed=False),
-        Field("name", "Name of the wallet", needed=False, hint="As you want to see it here", default="Monero"),
+        Field("name", "Wallet name", needed=False, hint="Shown in Fuffies", default="Monero"),
     )
     transport = None  # tests put theirs here
 
@@ -38,18 +38,18 @@ class Monero(Source):
     def check(self):
         """Raises Failed if the values are no good."""
         if not re.match(r"https?://[^/\s]", self._server()):
-            raise Failed("The address of monero-wallet-rpc is missing or not a web address.")
+            raise Failed("The monero-wallet-rpc address is missing or not a valid URL.")
 
     def _ask(self, method, **params):
         try:
             answer = self.client.post(self._server(), json={"jsonrpc": "2.0", "id": "0", "method": method,
                                                             "params": params})
         except httpx.HTTPError:
-            raise Failed("The Monero wallet server does not answer.") from None
+            raise Failed("The Monero wallet server is not responding.") from None
         if answer.status_code == 401:
-            raise Failed("The Monero wallet server refuses the user or the password.")
+            raise Failed("The Monero wallet server rejected the user name or password.")
         if answer.status_code != 200:
-            raise Failed(f"The Monero wallet server answers with error {answer.status_code}.")
+            raise Failed(f"The Monero wallet server returned an error ({answer.status_code}).")
         try:
             data = answer.json()
         except ValueError:
@@ -58,7 +58,7 @@ class Monero(Source):
             code = (data.get("error") or {}).get("code")
             if code == -13:
                 raise Failed("The Monero wallet server has no wallet open.")
-            raise Failed(f"The Monero wallet server could not do it (error {code}).")
+            raise Failed(f"The Monero wallet server returned an error ({code}).")
         return data["result"]
 
     def fetch(self, since, answer=None):

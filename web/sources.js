@@ -18,11 +18,11 @@ export async function send(files) {
     try {
       const response = await fetch(`${BASE}/api/v1/uploads?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
       if (response.status === 401) { app.door(); return; }
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'The file did not arrive.');
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Upload failed.');
       good += 1;
     } catch (error) { toast(`${file.name}: ${error.message}`); }
   }
-  if (good) toast(good === 1 ? 'Got it. Reading the file now.' : `Got ${good} files. Reading them now.`);
+  if (good) toast(good === 1 ? 'File uploaded. Importing now.' : `${good} files uploaded. Importing now.`);
 }
 
 /** Files another app shared with Fuffies: the service worker kept them for us. */
@@ -44,8 +44,8 @@ function drop(uploads, again) {
     ondragover: (event) => { event.preventDefault(); zone.classList.add('over'); },
     ondragleave: () => zone.classList.remove('over'),
     ondrop: async (event) => { event.preventDefault(); zone.classList.remove('over'); await send(event.dataTransfer.files); again(); },
-  }, h('strong', null, 'Add bank statements'), h('span', { class: 'small quiet' }, 'PDF, CSV, CAMT, MT940, OFX, QIF or a ZIP of them. Bookings you have already are not added again.'), input);
-  const said = { waiting: 'being read', done: 'read', failed: 'not read' };
+  }, h('strong', null, 'Upload bank statements'), h('span', { class: 'small quiet' }, 'PDF, CSV, CAMT, MT940, OFX, QIF or ZIP. Transactions you already have are not added twice.'), input);
+  const said = { waiting: 'importing', done: 'imported', failed: 'failed' };
   return h('section', null, zone, uploads.files.length > 0 && h('ul', { class: 'accounts' }, uploads.files.slice(0, 6).map((f) => h('li', null,
     h('span', { class: 'cut' }, f.name), h('span', { class: f.state === 'failed' ? 'warn' : 'quiet' }, said[f.state] || f.state),
     f.message && h('span', { class: 'small quiet' }, f.message)))));
@@ -73,16 +73,16 @@ function form(kind, source, again) {
     h('form', { onsubmit: async (event) => {
       event.preventDefault();
       const body = { kind: kind.kind, name: name.value, config: inputs.read() };
-      if (await attempt(() => call(source ? `/sources/${source.id}` : '/sources', { method: source ? 'PUT' : 'POST', body }))) { dialog.close(); toast('Saved. Fetching now.'); again(); }
+      if (await attempt(() => call(source ? `/sources/${source.id}` : '/sources', { method: source ? 'PUT' : 'POST', body }))) { dialog.close(); toast('Saved. Updating now.'); again(); }
     } }, field('Name', name), ...inputs.nodes, h('div', { class: 'buttons' }, h('button', { class: 'go' }, source ? 'Save' : 'Connect'),
       source && h('button', { type: 'button', class: 'plain', onclick: () => {
-        if (!confirm(`Remove ${source.name}? Bookings that only came from it go too.`)) return;
-        attempt(() => call(`/sources/${source.id}`, { method: 'DELETE' }), 'Removed.').then((ok) => { if (ok) { dialog.close(); again(); } });
-      } }, 'Remove'))));
+        if (!confirm(`Delete ${source.name}? Transactions that only come from this source are deleted too.`)) return;
+        attempt(() => call(`/sources/${source.id}`, { method: 'DELETE' }), 'Deleted.').then((ok) => { if (ok) { dialog.close(); again(); } });
+      } }, 'Delete'))));
 }
 
 const choose = (kinds, again) => {
-  const dialog = sheet('Connect something', h('ul', { class: 'accounts' }, kinds.map((kind) => h('li', null,
+  const dialog = sheet('Add data source', h('ul', { class: 'accounts' }, kinds.map((kind) => h('li', null,
     h('span', null, h('strong', null, kind.title)), h('button', { class: 'more', onclick: () => { dialog.close(); form(kind, null, again); } }, 'Connect'),
     h('span', { class: 'small quiet' }, kind.about)))));
 };
@@ -90,45 +90,45 @@ const choose = (kinds, again) => {
 function question(source, again) {
   const ask = source.question;
   const answer = (text) => attempt(() => call(`/sources/${source.id}/answer`, { method: 'POST', body: { text } })).then(again);
-  if (ask.kind === 'link') return h('div', { class: 'ask' }, h('p', null, ask.text), h('a', { class: 'go', href: ask.link }, 'Go to the bank'));
+  if (ask.kind === 'link') return h('div', { class: 'ask' }, h('p', null, ask.text), h('a', { class: 'go', href: ask.link }, 'Continue to your bank'));
   if (ask.kind === 'code') {
     const code = h('input', { id: `code-${source.id}`, required: true, autocomplete: 'one-time-code' });
-    return h('form', { class: 'ask', onsubmit: (event) => { event.preventDefault(); answer(code.value); } }, field(ask.text, code), h('button', { class: 'go' }, 'Send'));
+    return h('form', { class: 'ask', onsubmit: (event) => { event.preventDefault(); answer(code.value); } }, field(ask.text, code), h('button', { class: 'go' }, 'Submit'));
   }
-  return h('div', { class: 'ask' }, h('p', null, ask.text), h('button', { class: 'go', onclick: () => answer('') }, 'I have approved it'));
+  return h('div', { class: 'ask' }, h('p', null, ask.text), h('button', { class: 'go', onclick: () => answer('') }, 'I’ve approved it'));
 }
 
 function place(source, stream, accounts, again) {
   const save = (account) => attempt(() => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account } })).then((ok) => { if (ok) { again(); } });
   const other = accounts.filter((a) => !a.id.startsWith('wallet:'));
   if (stream.wallet) {
-    const own = h('select', { 'aria-label': `Where does ${stream.name} count?`, onchange: () => save(own.value) },
-      h('option', { value: stream.key }, 'An account of its own'),
+    const own = h('select', { 'aria-label': `Account for ${stream.name}`, onchange: () => save(own.value) },
+      h('option', { value: stream.key }, 'Separate account'),
       other.filter((a) => a.invested || a.id === stream.account).map((a) => h('option', { value: a.id, selected: a.id === stream.account }, `Part of ${a.title}`)),
-      h('option', { value: '', selected: stream.account === '' }, 'Leave it out'));
+      h('option', { value: '', selected: stream.account === '' }, 'Ignore'));
     return own;
   }
-  const select = h('select', { 'aria-label': `What is ${stream.name}?`, onchange: () => {
+  const select = h('select', { 'aria-label': `Account for ${stream.name}`, onchange: () => {
     if (select.value !== 'new') { save(select.value === 'none' ? '' : select.value || null); return; }
     const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
     save(`Assets:${word || 'Bank'}:Account`);
-  } }, h('option', { value: '' }, 'Which account is this?'),
+  } }, h('option', { value: '' }, 'Choose an account'),
   other.map((a) => h('option', { value: a.id, selected: a.id === stream.account }, a.shared ? `${a.title}, shared` : a.title)),
   stream.account && !other.some((a) => a.id === stream.account) && h('option', { value: stream.account, selected: true }, stream.account),
-  h('option', { value: 'new' }, 'A new account'), h('option', { value: 'none', selected: stream.account === '' }, 'Leave it out'));
+  h('option', { value: 'new' }, 'New account'), h('option', { value: 'none', selected: stream.account === '' }, 'Ignore'));
   const hint = stream.suggest && accounts.find((a) => a.id === stream.suggest);
-  return [select, stream.account === null && hint && h('button', { class: 'more', onclick: () => save(hint.id) }, `It looks like ${hint.title}`)];
+  return [select, stream.account === null && hint && h('button', { class: 'more', onclick: () => save(hint.id) }, `Use ${hint.title}`)];
 }
 
 function verdict(stream) {
   if (stream.wallet) {
     const units = `${number(stream.balance)} ${stream.currency}`;
-    return stream.account === '' ? `${units}. Left out.` : stream.account === stream.key ? units : `${units}, counted instead of what your ledger says.`;
+    return stream.account === '' ? `${units}. Ignored.` : stream.account === stream.key ? units : `${units}, used instead of the amount in your ledger.`;
   }
-  if (stream.account === null) return 'Its bookings are not shown until you say which account it is.';
-  if (stream.account === '') return 'Left out.';
-  const parts = [stream.provisional ? `${count(stream.provisional, 'booking')} not in your ledger yet` : 'Nothing your ledger does not have'];
-  if (stream.leftOut) parts.push(`${stream.leftOut} left out, because your ledger does not have them for those days`);
+  if (stream.account === null) return 'Choose an account to show these transactions.';
+  if (stream.account === '') return 'Ignored.';
+  const parts = [stream.provisional ? `${count(stream.provisional, 'transaction')} not in your ledger yet` : 'No new transactions'];
+  if (stream.leftOut) parts.push(`${stream.leftOut} skipped because your ledger covers those days without them`);
   if (stream.difference === 0) parts.push('the balance matches the bank');
   return `${parts.join(', ')}.`;
 }
@@ -140,8 +140,8 @@ function streams(source, accounts, again) {
   const line = (stream) => h('li', null,
     h('span', null, stream.name),
     h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
-    h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance of ${(stream.balanceDay.slice(0, 4) === String(new Date().getFullYear()) ? dayShort : dayFull)(stream.balanceDay)}.`),
-    !!stream.difference && h('span', { class: 'small warn full' }, `The bank has ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'more' : 'less'} than your bookings add up to.`),
+    h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance as of ${(stream.balanceDay.slice(0, 4) === String(new Date().getFullYear()) ? dayShort : dayFull)(stream.balanceDay)}.`),
+    !!stream.difference && h('span', { class: 'small warn full' }, `The bank’s balance is ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'higher' : 'lower'} than the total of your transactions.`),
     h('span', { class: 'full place' }, place(source, stream, accounts, again)));
   const list = (some) => h('ul', { class: 'accounts' }, some.map(line));
   const all = [...source.streams].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
@@ -154,25 +154,25 @@ function streams(source, accounts, again) {
   const rest = all.filter((s) => !open.includes(s) && !live.includes(s));
   const folded = (title, some, ...more) => some.length > 0 && h('details', null, h('summary', null, title), ...more, list(some));
   const out = async () => {
-    if (!confirm(`Leave out ${count(open.length, 'account')}? You can still change each of them later.`)) return;
+    if (!confirm(`Ignore ${count(open.length, 'account')}? You can change this later.`)) return;
     const ok = await attempt(async () => { for (const s of open) await call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: s.key, account: '' } }); return true; });
     if (ok) again();
   };
   return [live.length > 0 && list(live),
-    open.length > 0 && folded(`${count(open.length, 'earlier account')} Fuffies could not place`, open,
-      h('p', { class: 'small quiet' }, 'Their bookings are not shown until you say which account it is.'), h('button', { class: 'more', onclick: out }, 'Leave them all out')),
-    folded(`${count(rest.length, 'earlier account')}`, rest)];
+    open.length > 0 && folded(`${count(open.length, 'unassigned old account')}`, open,
+      h('p', { class: 'small quiet' }, 'Assign them to an account to show their transactions.'), h('button', { class: 'more', onclick: out }, 'Ignore all')),
+    folded(`${count(rest.length, 'old account')}`, rest)];
 }
 
 function card(source, kind, accounts, again) {
-  const state = source.busy ? 'Fetching now' : source.ran ? `Last fetched ${ago(source.ran)}` : 'Not fetched yet';
+  const state = source.busy ? 'Updating…' : source.ran ? `Last updated ${ago(source.ran)}` : 'Not updated yet';
   const files = source.kind === 'files';
   return h('section', { class: 'source' },
     head(source.name, !files && h('span', { class: 'tools' },
-      kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, 'Fetch now'),
+      kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, 'Update now'),
       source.renews && kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body: { renew: true } })).then(again) }, 'Renew consent'),
-      !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, 'Change'))),
-    !files && h('p', { class: 'small quiet' }, kind ? state : 'This installation cannot use this kind of source.', source.fixed && ', set up on the server'),
+      !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, 'Edit'))),
+    !files && h('p', { class: 'small quiet' }, kind ? state : 'This type of source is not available on this server.', source.fixed && ', configured on the server'),
     source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
     source.state === 'ok' && source.message && h('p', { class: 'small' }, source.message),
     source.question && !source.busy && question(source, again),
@@ -211,8 +211,8 @@ export async function sourcesView(main, current) {
       const list = data.sources.filter((s) => s.kind !== 'files' || s.streams.length)
         .sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2) || (a.kind === 'files') - (b.kind === 'files'));
       main.replaceChildren(
-        h('header', { class: 'page-top' }, h('h1', null, 'Sources'),
-          h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, 'Connect a bank or wallet')),
+        h('header', { class: 'page-top' }, h('h1', null, 'Data sources'),
+          h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, 'Add data source')),
         uploads.enabled && drop(uploads, again) || '',
         ...list.map((s) => card(s, kinds[s.kind], accounts, again)));
       for (const [id, d] of folds()) if (unfolded.has(id)) d.open = true;  // a new answer must not close what you read

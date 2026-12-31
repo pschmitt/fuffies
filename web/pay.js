@@ -8,7 +8,7 @@ const grouped = (iban) => iban.replace(/(.{4})(?=.)/g, '$1 ');
 function code(rows) {
   const size = rows.length;
   const path = rows.flatMap((line, y) => [...line].map((dot, x) => (dot === '1' ? `M${x} ${y}h1v1h-1z` : ''))).join('');
-  return s('svg', { viewBox: `-4 -4 ${size + 8} ${size + 8}`, role: 'img', 'aria-label': 'Code to scan with a banking app', 'shape-rendering': 'crispEdges', class: 'code' },
+  return s('svg', { viewBox: `-4 -4 ${size + 8} ${size + 8}`, role: 'img', 'aria-label': 'QR code for your banking app', 'shape-rendering': 'crispEdges', class: 'code' },
     s('rect', { x: -4, y: -4, width: size + 8, height: size + 8, fill: '#fff' }), s('path', { d: path, fill: '#000' }));
 }
 
@@ -30,9 +30,9 @@ async function share(answer) {
 function showCode(answer) {
   const copy = (name, text) => h('li', null, h('span', { class: 'small quiet' }, name), h('button', { class: 'more', onclick: () => attempt(() => navigator.clipboard.writeText(text.replace(name === 'IBAN' ? / /g : '', '')), `${name} copied.`) }, 'Copy'), h('span', { class: 'who' }, text));
   sheet(`${cents(answer.amount)} to ${answer.name}`, code(answer.code),
-    h('p', { class: 'quiet' }, 'Scan it in your banking app and confirm there. On this phone: save the picture and open it in the app, most of them can read one.'),
-    h('div', { class: 'buttons' }, h('button', { class: 'go', onclick: () => share(answer) }, 'Send or save the picture')),
-    h('ul', { class: 'accounts' }, copy('Name', answer.name), copy('IBAN', grouped(answer.iban)), answer.text && copy('Text', answer.text)));
+    h('p', { class: 'quiet' }, 'Scan this code with your banking app and confirm the transfer there. On your phone, save the image and open it in the banking app.'),
+    h('div', { class: 'buttons' }, h('button', { class: 'go', onclick: () => share(answer) }, 'Share or save image')),
+    h('ul', { class: 'accounts' }, copy('Name', answer.name), copy('IBAN', grouped(answer.iban)), answer.text && copy('Reference', answer.text)));
 }
 
 export const openPay = once(async (known = {}) => {
@@ -47,12 +47,12 @@ export const openPay = once(async (known = {}) => {
     const answer = await call('/transfers', { method: 'POST', body: { name: name.value, iban: iban.value, amount: amount.figure(), text: text.value, remember: remember.checked } });
     dialog.close(); showCode(answer);
   }));
-  const dialog = sheet('Pay someone',
-    people.length > 0 && h('div', { class: 'pick', role: 'group', 'aria-label': 'Paid before' }, people.slice(0, 8).map((p) => h('button', { class: 'chip with', type: 'button', onclick: () => { name.value = p.name; iban.value = grouped(p.iban); amount.focus(); } }, icon(p.name, p.icon), p.name))),
+  const dialog = sheet('New transfer',
+    people.length > 0 && h('div', { class: 'pick', role: 'group', 'aria-label': 'Recent recipients' }, people.slice(0, 8).map((p) => h('button', { class: 'chip with', type: 'button', onclick: () => { name.value = p.name; iban.value = grouped(p.iban); amount.focus(); } }, icon(p.name, p.icon), p.name))),
     h('form', {
       onsubmit: (event) => { event.preventDefault(); make(); },
-    }, field('Who', name), field('IBAN', iban), field('Euros', amount), field('Text', text),
-    h('label', { class: 'switch' }, remember, 'Remember this person'),
-    h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Make the code'))));
+    }, field('Recipient', name), field('IBAN', iban), field('Amount (€)', amount), field('Reference', text),
+    h('label', { class: 'switch' }, remember, 'Save recipient'),
+    h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Create QR code'))));
   (known.iban ? amount : name).focus();
 });

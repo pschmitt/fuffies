@@ -1,7 +1,7 @@
 {
   "name": "Fuffies",
   "short_name": "Fuffies",
-  "description": "Where your money goes and what you own.",
+  "description": "Your spending, plans and net worth in one place.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

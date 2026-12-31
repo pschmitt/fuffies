@@ -349,7 +349,8 @@ def test_logos_are_found_in_the_background(start, monkeypatch):
     client.portal.call(logos.round, views)
     asked = {r.url.params["q"] for r in provider.asked}
     assert {"Corner Market", "Fernbank", "Mortar Cinema"} <= asked
-    assert not any(word in name for name in asked for word in ("Robin", "Harbour", "Rent", "Northlight"))
+    assert not any(word in name for name in asked for word in ("Robin", "Harbour Homes", "Rent", "Northlight"))
+    assert "Harbour Works" in asked  # what you hold gets a logo too
     assert all(r.headers["authorization"] == "Bearer sk" for r in provider.asked)
     icon = client.get("/api/v1/bookings?q=market").json()["bookings"][0]["icon"]
     assert icon.startswith("https://img.logo.dev/found.example?token=pk") and "sk" not in icon

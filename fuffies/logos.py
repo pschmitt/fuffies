@@ -213,11 +213,11 @@ class Logos:
         return domain or self.found.get(key, (None,))[0] or famous(name)
 
     def open(self, views):
-        """Names worth a search now: accounts, then what was booked lately, then what is booked often."""
+        """Names worth a search now: accounts, coins and shares, then what was booked lately, then often."""
         names, _ = payees(views)
         order = sorted(names.items(), key=lambda n: (n[1][1] < views.today - LATELY, -n[1][0]))
         out = {}
-        for name in [*banks(views), *(name for name, _ in order)]:
+        for name in [*banks(views), *views.held_names(), *(name for name, _ in order)]:
             domain, key = lookup(name)
             known = self.found.get(key)
             if domain or famous(name) or len(key) < 3:

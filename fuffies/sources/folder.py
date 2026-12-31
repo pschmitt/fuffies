@@ -25,12 +25,12 @@ PDFS = 15  # read by the AI in one run, the rest follows in the next
 class Folder(Source):
     kind = "folder"
     title = "Watched folder"
-    about = "Reads statements you or another program put into a folder: CSV, CAMT, MT940, OFX, QIF, PDF and ZIP."
+    about = "Imports statements from a folder: CSV, CAMT, MT940, OFX, QIF, PDF and ZIP."
     every = 15
     fields = (
-        Field("path", "Folder", hint="As the server sees it. The files in it are never changed."),
-        Field("pattern", "Only files named like", needed=False, hint="For example *.csv, *.pdf. Empty: all."),
-        Field("deep", "Folders inside it", kind="choice", choices=(("yes", "Read them too"), ("no", "Leave them out")),
+        Field("path", "Folder", hint="Path on the server. The files are never changed."),
+        Field("pattern", "File name pattern", needed=False, hint="For example *.csv, *.pdf. Leave empty for all."),
+        Field("deep", "Subfolders", kind="choice", choices=(("yes", "Include"), ("no", "Ignore")),
               needed=False, default="yes"),
     )
 
@@ -41,7 +41,7 @@ class Folder(Source):
             # The newest first: a statement of today does not wait until the AI has been through old files.
             names = sorted(self._files(root), key=lambda found: -found[1].st_mtime_ns)
         except OSError:
-            raise Failed("The folder cannot be read. Does it exist, and may Fuffies read it?") from None
+            raise Failed("Cannot read the folder. Check that it exists and that Fuffies has access.") from None
         shelf, ai = Shelf(self.memory), self.config.get("reader")
         files, seen, problems, new, pdfs, later = self.memory.setdefault("files", {}), {}, [], 0, 0, 0
         away = ""
@@ -99,13 +99,13 @@ class Folder(Source):
             name, why = problems[0]
             others = len(problems) - 1
             out.append(f"{Path(name).name} could not be read: {why}."
-                       + (f" Nor could {others} other file{'s' if others > 1 else ''}." if others else ""))
+                       + (f" {others} more file{'s' if others > 1 else ''} could not be read." if others else ""))
         if unread:
-            out.append(f"{len(unread)} PDF file{'s' if len(unread) > 1 else ''} left out: {NO_READER}.")
+            out.append(f"{len(unread)} PDF file{'s' if len(unread) > 1 else ''} skipped: {NO_READER}.")
         if away:
-            out.append(f"{later} files wait: {away}.")
+            out.append(f"{later} file{'s are' if later > 1 else ' is'} waiting: {away}.")
         elif later:
-            out.append(f"{later} files follow in the next run." if later > 1 else "One file follows in the next run.")
+            out.append(f"{later} more file{'s' if later > 1 else ''} will be read at the next update.")
         return " ".join(out)
 
     def _files(self, root):

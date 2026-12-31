@@ -26,7 +26,7 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 def mailbox_name(name):
     """A folder's name as IMAP wants it: letters outside of ASCII in modified UTF-7, in quotes."""
     if re.search(r"[\r\n\x00]", name):
-        raise Failed("The folder's name cannot be right.")
+        raise Failed("The folder name is not valid.")
 
     def pack(hit):
         packed = base64.b64encode(hit[0].encode("utf-16-be")).rstrip(b"=").replace(b"/", b",")
@@ -39,7 +39,7 @@ def senders(config):
     """The addresses, or parts of them, the user wants files from."""
     out = [s.strip() for s in (config.get("senders") or "").split(",") if s.strip()]
     if any(re.search(r'["\\\r\n]|[^\x20-\x7e]', s) for s in out):
-        raise Failed("A sender's address cannot be right.")
+        raise Failed("A sender address is not valid.")
     return out
 
 
@@ -56,7 +56,7 @@ def read_files(raw, shelf, ai):
             continue
         count += 1
         if count > FILES:
-            problems.append((name, "the email has too many files"))
+            problems.append((name, "the email has too many attachments"))
             break
         digest = shelf.digest(content)
         if content and not shelf.has(digest, ai):
@@ -72,37 +72,37 @@ def note_of(problems, away, late):
         more = f", and {len(problems) - 1} more" if len(problems) > 1 else ""
         note.append(f"{problems[0][0]} could not be read: {problems[0][1]}{more}.")
     if away:
-        note.append(f"The rest waits: {away}.")
+        note.append(f"The remaining emails are waiting: {away}.")
     elif late:
-        note.append(f"{late} email{'s follow' if late > 1 else ' follows'} in the next run.")
+        note.append(f"{late} more email{'s' if late > 1 else ''} will be read at the next update.")
     return " ".join(note)
 
 
 class Mail(Source):
     kind = "mail"
     title = "Email (IMAP)"
-    about = "Reads statements attached to emails in one folder of your mailbox."
+    about = "Imports statements attached to emails in a folder of your mailbox."
     every = 30
     fields = (
         Field("server", "Mail server", hint="For example imap.example.com. The connection is always encrypted."),
         Field("user", "User name"),
-        Field("password", "Password", kind="secret", hint="Take one for this app only if your mail provider has them."),
+        Field("password", "Password", kind="secret", hint="Use an app password if your mail provider offers them."),
         Field("folder", "Folder", default="INBOX", needed=False),
         Field("senders", "Only from", needed=False,
-              hint="Addresses or parts of them, separated by commas. The AI for PDF files, if there is one, "
+              hint="Email addresses or parts of them, separated by commas. The AI for PDF files, if set up, "
                    "only gets files if this is set."),
     )
 
     def _connect(self):
         server, _, port = self.config["server"].strip().partition(":")
         if port and not port.isdigit():
-            raise Failed("The mail server's name cannot be right.")
+            raise Failed("The mail server name is not valid.")
         try:
             client = imaplib.IMAP4_SSL(server, int(port or 993), ssl_context=ssl.create_default_context(), timeout=60)
         except ssl.SSLError:
             raise Failed("The mail server's certificate is not valid.") from None
         except (OSError, imaplib.IMAP4.error):
-            raise Failed("The mail server does not answer.") from None
+            raise Failed("The mail server is not responding.") from None
         return client
 
     def fetch(self, since: date, answer: str | None = None) -> Found:
@@ -111,15 +111,15 @@ class Mail(Source):
             try:
                 client.login(self.config["user"], self.config["password"])
             except UnicodeEncodeError:
-                raise Failed("The mail server cannot take this password: it has letters beyond ASCII.") from None
+                raise Failed("The mail server does not support special characters in this password.") from None
             except imaplib.IMAP4.error:
-                raise Failed("The mail server refuses the user name or the password.") from None
+                raise Failed("The mail server rejected the user name or password.") from None
             state, _ = client.select(mailbox_name(self.config.get("folder") or "INBOX"), readonly=True)
             if state != "OK":
-                raise Failed("The mailbox has no such folder.")
+                raise Failed("This folder does not exist in the mailbox.")
             return self._read(client, since)
         except (imaplib.IMAP4.error, OSError):
-            raise Failed("The connection to the mail server broke off.") from None
+            raise Failed("The connection to the mail server was lost.") from None
         finally:
             try:
                 client.logout()
@@ -167,7 +167,7 @@ class Mail(Source):
         if not size:
             return []  # it was deleted meanwhile
         if int(size[1]) > 2 * LARGEST:
-            return [("A very large email", "it is over the limit")]
+            return [("A very large email", "it exceeds the size limit")]
         state, data = client.uid("FETCH", str(number), "(BODY.PEEK[])")
         raw = next((d[1] for d in data if isinstance(d, tuple)), None)
         if state != "OK" or raw is None:

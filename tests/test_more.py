@@ -110,3 +110,9 @@ def test_copy_for_a_device_without_a_connection(client):  # noqa: F811
     assert len(copy["bookings"]) == listed["total"]
     assert [b["id"] for b in copy["bookings"][:500]] == [b["id"] for b in listed["bookings"]]
     assert copy["wealth"][-1] == client.get(f"{API}/wealth").json()[-1]
+
+
+def test_what_you_hold_has_a_name(client):  # noqa: F811
+    held = {h["currency"]: h for a in client.get("/api/v1/accounts").json() for h in a["holdings"]}
+    assert held["BTC"]["name"] == "Bitcoin"  # known without the ledger
+    assert held["DE0000000001"]["name"] == "Harbour Works"  # from the ledger

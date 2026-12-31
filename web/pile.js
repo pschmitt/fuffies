@@ -54,5 +54,5 @@ export function pile(euro, note) {
   // It falls into place when it comes into view.
   new IntersectionObserver((entries, watch) => { if (entries[0].isIntersecting) { picture.classList.add('falling'); watch.disconnect(); } }, { threshold: 0.4 }).observe(picture);
   return h('figure', null, picture, h('figcaption', { class: 'small quiet' },
-    `${count(notes, 'fuffi', 'fuffies')}. ${notes > 1 ? `In one stack they would be ${height(notes)} high.` : 'A start.'}`));
+    `${count(notes, 'fuffi', 'fuffies')}. ${notes > 1 ? `Stacked up, they would be ${height(notes)} high.` : 'A start.'}`));
 }

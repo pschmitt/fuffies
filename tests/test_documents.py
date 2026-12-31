@@ -88,7 +88,7 @@ def test_csv_with_a_direction_column():
     s = one("Buchungstag;Betrag;Soll/Haben;Empfänger;Verwendungszweck\n01.02.2026;10,00;S;Laden;Kauf\n"
             "02.02.2026;20,00;H;Freund;Danke\n")
     assert amounts(s) == ["-10.00", "20.00"]
-    with pytest.raises(Failed, match="came in or went out"):
+    with pytest.raises(Failed, match="debit or a credit"):
         one("Buchungstag;Betrag;Soll/Haben\n01.02.2026;10,00;S\n02.02.2026;20,00;?\n")
 
 
@@ -96,12 +96,12 @@ def test_csv_months_first_only_if_proven():
     head = "Date,Amount,Description\n"
     assert one(head + "02/13/2026,-1.50,A\n02/03/2026,-2.50,B\n").rows[1].day == date(2026, 2, 3)
     assert one(head + "13/02/2026,-1.50,A\n03/02/2026,-2.50,B\n").rows[1].day == date(2026, 2, 3)
-    with pytest.raises(Failed, match="two ways"):
+    with pytest.raises(Failed, match="is ambiguous"):
         one(head + "02/03/2025,-1.50,A\n")
 
 
 def test_csv_ambiguous_amounts():
-    with pytest.raises(Failed, match="two ways"):
+    with pytest.raises(Failed, match="is ambiguous"):
         one("Date,Amount,Description\n2026-02-03,\"1,234\",A\n")
     with pytest.raises(Failed, match="both a comma and a point"):
         one("Date;Amount;Description\n2026-02-03;1,50;A\n2026-02-03;1.50;B\n")
@@ -205,7 +205,7 @@ def test_csv_never_drops_a_line_silently():
 
 def test_csv_without_a_table():
     for text in ("just some words\nand more\n", "Name;Street\nA;B\n"):
-        with pytest.raises(Failed, match="no column names"):
+        with pytest.raises(Failed, match="no column headers"):
             one(text)
 
 
@@ -385,7 +385,7 @@ def test_answers_that_do_not_hold(answer):
 def test_pdf_that_cannot_be_checked():
     with pytest.raises(Failed, match="no opening and closing balance"):
         read("x", pdf(LINES), Model(said(closing=None)).reader())
-    with pytest.raises(Failed, match="not a statement"):
+    with pytest.raises(Failed, match="not an account statement"):
         read("x", pdf(LINES), Model('{"statements": []}').reader())
     with pytest.raises(Failed, match="no AI is set up"):
         read("x", pdf(LINES))
@@ -475,14 +475,14 @@ def test_folder_choices(tmp_path):
     put(tmp_path / "deep" / "b.sta", MT940)
     assert len(look(tmp_path, {}, deep="no")[0].statements) == 1
     assert len(look(tmp_path, {}, pattern="*.sta, *.pdf")[0].statements) == 1
-    with pytest.raises(Failed, match="cannot be read"):
+    with pytest.raises(Failed, match="Cannot read the folder"):
         look(tmp_path / "missing", {})
 
 
 def test_folder_leaves_growing_files_alone(tmp_path):
     put(tmp_path / "a.xml", CAMT, age=0)
     found, memory = look(tmp_path, {})
-    assert found.statements == [] and "next run" in found.note
+    assert found.statements == [] and "next update" in found.note
     os.utime(tmp_path / "a.xml", (time.time() - 60,) * 2)
     assert len(look(tmp_path, memory)[0].statements) == 1
 
@@ -500,7 +500,7 @@ def test_folder_waits_when_the_ai_is_away(tmp_path):
     put(tmp_path / "a.pdf", pdf(LINES))
     model = Model(503, said())
     found, memory = look(tmp_path, {}, reader=model.reader())
-    assert found.statements == [] and "error 503" in found.note
+    assert found.statements == [] and "error (503)" in found.note
     assert len(look(tmp_path, memory, reader=model.reader())[0].statements) == 1
 
 
@@ -509,10 +509,10 @@ def test_a_document_the_ai_refuses_does_not_stop_the_others(tmp_path):
     os.utime(tmp_path / "book.pdf", (10**9, 10**9))
     model = Model(400, 400, "yes")  # it answers, but not to this document
     found, memory = look(tmp_path, {}, reader=model.reader())
-    assert found.note == "book.pdf could not be read: it is too much for the AI."
+    assert found.note == "book.pdf could not be read: the document is too large for the AI."
     assert look(tmp_path, memory, reader=model.reader())[0].note == "" and not model.answers
     model = Model(400, 400, 400)  # it answers to nothing: the settings are wrong
-    with pytest.raises(Failed, match="error 400") as error:
+    with pytest.raises(Failed, match=r"error \(400\)") as error:
         model.reader().read("text")
     assert error.value.again
 
@@ -687,7 +687,7 @@ def test_a_month_without_bookings_is_no_problem(tmp_path):
     box = io.BytesIO()
     with zipfile.ZipFile(box, "w") as archive:
         archive.writestr("a.csv", '"Date","Amount","Account","Name","Description"\n')
-    with pytest.raises(Failed, match="no bookings"):  # somebody who adds it by hand is told
+    with pytest.raises(Failed, match="no transactions"):  # somebody who adds it by hand is told
         read("a.zip", box.getvalue())
     put(tmp_path / "a.zip", box.getvalue())
     found, _ = look(tmp_path, {})
@@ -697,7 +697,7 @@ def test_a_month_without_bookings_is_no_problem(tmp_path):
 def test_bichon_waits_when_the_ai_is_away(monkeypatch):
     archive = Archive({"a": ("bank@example.com", message("a.pdf", pdf(LINES)))})
     found, memory = check_archive(archive, {}, monkeypatch, reader=Model(503).reader())
-    assert found.note.startswith("The rest waits") and memory["done"] == []
+    assert found.note.startswith("The remaining emails are waiting") and memory["done"] == []
     found, memory = check_archive(archive, memory, monkeypatch, reader=Model(said()).reader())
     assert len(found.statements) == 1 and memory["done"] == ["a"]
 
@@ -715,5 +715,4 @@ def test_folder_counts_pdfs_nobody_can_read(tmp_path):
     put(tmp_path / "bad.csv", "nothing")
     found, _ = look(tmp_path, {})
     assert found.note.startswith("bad.csv could not be read")
-    assert found.note.endswith("3 PDF files left out: no AI is set up for PDF files that Fuffies cannot "
-                               "read for sure by itself.")
+    assert found.note.endswith("3 PDF files skipped: not readable without an AI, and no AI is set up.")

@@ -68,10 +68,10 @@ somebody you remove at your provider can keep an open session until then.
 | `Assets:Bank:Name` | your account |
 | `Assets:Joint:Bank:Name` | shared account, kept apart from your own money |
 | `Expenses:*`, `Income:*` | categories |
-| `Expenses:Uncategorized` | bookings the app asks you to sort |
+| `Expenses:Uncategorized` | transactions the app asks you to sort |
 | `Equity:Unmatched:*` | the other side is not known |
 
 Amounts are in euros. Shares and coins need a cost or a `price` directive.
-An `id` in a booking's metadata keeps your choices attached to it when the
+An `id` in a transaction's metadata keeps your choices attached to it when the
 ledger is rebuilt; `was: "<old id>"` hands them over from an earlier id. An
 `iban` there is the account of the other side, for [contacts](contacts.md).

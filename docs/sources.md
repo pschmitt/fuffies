@@ -6,30 +6,30 @@ it.
 
 ## How duplicates are avoided
 
-Fuffies compares every list with the ledger, booking by booking: same account,
+Fuffies compares every list with the ledger, transaction by transaction: same account,
 same amount, up to three days apart, the most similar text first, and each
-booking of the ledger answers for one row only. Two equal purchases stay two.
+transaction of the ledger answers for one row only. Two equal purchases stay two.
 Files are trusted more than connections, so a statement replaces what a
 connection said about the same days.
 
-Where dates are further apart, or a list has a booking that the ledger lacks in
-the middle of days it covers, the balance of the bank decides. If your bookings
-do not add up to that balance, the Sources page says by how much.
+Where dates are further apart, or a list has a transaction that the ledger lacks in
+the middle of days it covers, the balance of the bank decides. If your transactions
+do not add up to that balance, the Data sources page says by how much.
 
-A category you pick for a booking that is not final stays with it when the
+A category you pick for a transaction that is not final stays with it when the
 ledger gets it.
 
 ## Accounts
 
 Fuffies does not guess silently which account of the ledger a list belongs to.
-It matches clear cases by their bookings and asks for the others. Nothing of an
-account shows up before that is settled. **Leave it out** ignores one.
+It matches clear cases by their transactions and asks for the others. Nothing of an
+account shows up before that is settled. **Ignore** hides one.
 
 ## When something stops working
 
 A banner on every page names a source that needs you, for example to approve a
 sign-in, or that has not worked for six hours. Shorter failures only show on the
-Sources page, as banks are often away at night. An account that is missing while
+Data sources page, as banks are often away at night. An account that is missing while
 the rest of its source still answers counts too.
 
 For monitoring, `/healthz/sources` answers 200, or 503 when there is such a
@@ -41,16 +41,16 @@ source. It needs no sign-in and says how many there are, not which:
 
 ## Files
 
-Add files on the Sources page, share them with the installed app, or `POST` them
+Add files on the Data sources page, share them with the installed app, or `POST` them
 to `/api/v1/uploads`. CAMT.052 to .054, MT940, OFX, QIF, CSV of common banks,
 PDF, and ZIP files of these are read. A file that is ambiguous, for example about
 the order of day and month, is refused with the reason.
 
 Fuffies reads PDF statements by itself, on your server, from where the words
-stand on the page. There is no list of banks: it finds the bookings, the columns
+stand on the page. There is no list of banks: it finds the transactions, the columns
 for money out and in, and the balances in German, English and French. A
 statement counts only if it names its account and the opening balance plus all
-bookings is the closing balance, to the cent.
+transactions is the closing balance, to the cent.
 
 For the rest, such as scans, you can name an AI: any server with an
 OpenAI-compatible API, also one on your own machine. It gets the full text or
@@ -77,7 +77,7 @@ curl --fail -H "Authorization: Bearer $(cat token)" \
   "https://fuffies.example.com/api/v1/uploads?name=statement.pdf"
 ```
 
-Make the token in the settings, with the right to change things. The same
+Create the token in the settings and turn on **Allow changes**. The same
 statement twice, or once as PDF and once as CSV, adds nothing twice.
 
 ## Kinds
@@ -86,7 +86,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 |---|---|
 | `fints` | all accounts of one online banking login at a German bank |
 | `enablebanking` | accounts at banks in Europe, with your consent given at the bank |
-| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, and coin wallets (a sensor with a coin as its unit) |
+| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, coin wallets (a sensor with a coin as its unit), and share prices (a sensor in euros with the attributes `isin` and `price`) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |
@@ -100,9 +100,9 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 Both kinds only read. Neither can start a payment.
 
 **FinTS** needs the bank code, the bank's FinTS address, your login and a product
-id, which the German Banking Industry Committee gives out for free at
+ID, which the German Banking Industry Committee gives out for free at
 [fints.org](https://www.fints.org). The bank may ask for a TAN. The source then
-waits on the Sources page until you have typed it, or approved it in the bank's
+waits on the Data sources page until you have typed it, or approved it in the bank's
 app. A TAN method that shows a picture to scan does not work. A PIN the bank has
 refused is not sent again until you change the settings, because banks lock the
 access after three wrong ones.
@@ -110,7 +110,7 @@ access after three wrong ones.
 **Enable Banking** needs a free application of your own at
 [enablebanking.com](https://enablebanking.com). Register
 `https://<your Fuffies>/connect` there as its redirect address, and enter the
-application id and the private key. A link then takes you to your bank, where you
+application ID and the private key. A link then takes you to your bank, where you
 give your consent. It holds for up to 180 days; Fuffies tells you two weeks
 before it ends, and **Renew consent** asks for a new one.
 
@@ -120,9 +120,9 @@ or the ledger.
 ## Coins your ledger already has
 
 A new wallet is an account of its own. If your ledger already counts its coins,
-choose that account on the Sources page (or write `sensor.coins =
+choose that account on the Data sources page (or write `sensor.coins =
 Assets:Vault:Coins` in the settings): the amount the wallet reports then takes
-the place of the ledger's from its last booking on, and nothing is counted twice.
+the place of the ledger's from its last transaction on, and nothing is counted twice.
 
 ## In the configuration
 

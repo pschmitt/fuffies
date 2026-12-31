@@ -59,7 +59,7 @@ def test_every_euro_is_accounted_for(path):
     flow = sum(m["income"] - m["spent"] - m["invested"] for m in months)
     # fees of a purchase are spending and part of the money that left
     fees = sum(float(s.amount) for b in ledger.bookings if b.kind == "invest" for s in b.splits)
-    cash = sum(a["balance"] for a in views.accounts() if not a["shared"] and not a["atCost"])
+    cash = sum(a["balance"] for a in views.accounts() if not a["shared"] and not a["invested"])
     assert cash == pytest.approx(start + flow + fees, abs=0.05)
 
 

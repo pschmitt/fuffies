@@ -56,8 +56,8 @@ class Runner:
             self.declare(tomllib.loads(Path(settings).read_text(encoding="utf-8")))
         self.files = next((s["id"] for s in feed.sources() if s["kind"] == FILES), None)
         if self.files is None:
-            self.files = feed.add_source(FILES, "Files you added", {}, fixed=True)
-            feed.change_source(self.files, state="ok")
+            self.files = feed.add_source(FILES, "Uploaded files", {}, fixed=True)
+        feed.change_source(self.files, state="ok", name="Uploaded files")
 
     def declare(self, settings):
         """Sources of the configuration file. Their secrets stay out of the database."""
@@ -154,7 +154,7 @@ class Runner:
             # Only the kind of error: its text may hold an address or an answer of the bank.
             log.error("source %s failed: %s", source["kind"], type(error).__name__, exc_info=log.isEnabledFor(10))
             self.feed.change_source(number, state="failed", question=None, memory=memory,
-                                    message=f"It did not work ({type(error).__name__}).")
+                                    message=f"Update failed ({type(error).__name__}).")
 
     def take(self, number, found):
         self.feed.take(number, found)
@@ -189,7 +189,7 @@ class Runner:
                 found = await run_in_threadpool(lambda f=file: read(f.name, f.read_bytes(), self.reader))
                 await run_in_threadpool(self.take, self.files, found)
                 count = sum(len(s.rows) for s in found.statements)
-                state, message = "done", f"{count} booking{'' if count == 1 else 's'} read"
+                state, message = "done", f"{count} transaction{'' if count == 1 else 's'} imported"
             except Failed as error:
                 if getattr(error, "again", False):  # the AI was away: later
                     continue
@@ -215,7 +215,7 @@ class Runner:
                 if s["good"] is None or now - s["good"] >= max(PATIENCE, every):
                     text = s["message"] if s["state"] == "failed" else s["missing"]
             elif s["ran"] and now - s["ran"] >= PATIENCE + 2 * every:
-                text = "It does not run any more."
+                text = "Updates have stopped."
             if text:
                 out.append({"id": s["id"], "name": s["name"], "text": text, "asks": s["state"] == "asks",
                             "since": s["good"]})

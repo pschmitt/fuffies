@@ -141,7 +141,8 @@ def test_only_lasting_trouble_is_told(start, assistant, monkeypatch):
         runner.feed.change_source(number, state="asks", question={"text": "Approve it.", "kind": "confirm"})
         assert runner.troubles()[0]["asks"] is True
         runner.feed.change_source(number, state="ok", question=None)
-        assert runner.troubles() == [] and runner.troubles(time.time() + 86400)[0]["text"].startswith("It does not run")
+        assert runner.troubles() == []
+        assert runner.troubles(time.time() + 86400)[0]["text"].startswith("Updates have stopped")
 
 
 def test_source_of_the_configuration_file(start, assistant, tmp_path, monkeypatch):

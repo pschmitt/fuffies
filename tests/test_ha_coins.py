@@ -43,3 +43,16 @@ def test_the_text_of_a_booking():
     assert row_of({**entry, "purpose": "a text"}).note == "a text"
     assert row_of({**entry, "applicant_name": "", "purpose": "", "posting_text": "Interest"}).payee == "Interest"
     assert row_of({**entry, "purpose": "books", "posting_text": "Transfer"}).payee == ""
+
+
+def test_the_price_of_a_share():
+    def price(**attributes):
+        missing = []
+        state = {"state": "812.40", "attributes": {
+            "friendly_name": "Harbour Works", "isin": "DE0000000001", "unit_of_measurement": "EUR", **attributes}}
+        return HomeAssistant.share(None, "sensor.harbour_works", state, missing), missing
+
+    found, missing = price(price="40.62", quantity="20")
+    assert (found.currency, found.price, missing) == ("DE0000000001", Decimal("40.62"), [])
+    for wrong in ({"price": None}, {"price": "0"}, {"price": "nan"}, {"price": "9", "unit_of_measurement": "USD"}, {}):
+        assert price(**wrong) == (None, ["Harbour Works has no price in euros."])

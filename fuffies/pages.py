@@ -509,7 +509,7 @@ def read_pages(document):
             taken = {id(line) for n in range(len(part.entries)) for line in text_of(part, n)[1]}
         else:
             return merged(out)
-    raise Failed("the bookings found in this PDF do not add up to its balances")
+    raise Failed("the transactions found in this PDF do not add up to its balances")
 
 
 def merged(statements):
@@ -530,7 +530,7 @@ def statement(table, solved, lines, several=None):
     for entry, value, (texts, _) in zip(table.entries, values, blocks, strict=True):
         day = entry.day if isinstance(entry.day, date) else dated(entry.day, end)
         if day > date.today() + timedelta(days=5):
-            raise Failed("the PDF has bookings of the future")
+            raise Failed("the PDF has transactions dated in the future")
         if value:
             payee, *more = [t for t in texts if t] or [""]
             rows.append(Row(day, value, payee[:200], " ".join(more)[:500]))

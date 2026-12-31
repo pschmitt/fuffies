@@ -37,15 +37,15 @@ class Over(Failed):
 class EnableBanking(Source):
     kind = "enablebanking"
     title = "Bank (Enable Banking)"
-    about = ("Bookings and balances of a bank in Europe, with your consent given at the bank. "
-             "You need a free application of your own at enablebanking.com.")
+    about = ("Transactions and balances from banks across Europe. You give your consent at the bank. "
+             "Needs your own free application at enablebanking.com.")
     every = 360
     fields = (
-        Field("application", "Application id", hint="From the control panel of Enable Banking"),
+        Field("application", "Application ID", hint="From the Enable Banking control panel"),
         Field("key", "Private key", "secret", hint="The whole PEM file, from BEGIN to END"),
         Field("country", "Country", hint="Two letters", default="DE"),
-        Field("bank", "Bank", hint="Its name as Enable Banking lists it"),
-        Field("psu", "Kind of customer", "choice", default="personal",
+        Field("bank", "Bank", hint="Name as listed by Enable Banking"),
+        Field("psu", "Customer type", "choice", default="personal",
               choices=(("personal", "Personal"), ("business", "Business"))),
     )
 
@@ -79,7 +79,7 @@ class EnableBanking(Source):
             return jwt.encode(claims, pem(str(self.config["key"])), algorithm="RS256",
                               headers={"kid": str(self.config["application"]).strip()})
         except Exception:  # its text may show a part of the key
-            raise Failed("The private key cannot be read. It must be the whole PEM file.") from None
+            raise Failed("The private key is not valid. Paste the whole PEM file.") from None
 
     def _call(self, method, path, **more):
         try:
@@ -96,12 +96,12 @@ class EnableBanking(Source):
         error = data.get("error")
         error = error if isinstance(error, str) and re.fullmatch(r"[A-Z_]{3,60}", error) else ""
         if answer.status_code == 429:
-            raise Failed("The bank allows only a few requests a day, and they are used up. The next run tries again.")
+            raise Failed("The bank's daily limit for requests is reached. Fuffies will try again at the next update.")
         if "SESSION" in error or answer.status_code == 404:
-            raise Over("The bank's consent is over.")
+            raise Over("The bank's consent has expired.")
         if answer.status_code in (401, 403):
-            raise Failed("Enable Banking does not accept the application id or the private key.")
-        raise Failed(f"The bank did not answer properly ({error or answer.status_code}).")
+            raise Failed("Enable Banking rejected the application ID or the private key.")
+        raise Failed(f"Unexpected response from the bank ({error or answer.status_code}).")
 
     # --- consent -----------------------------------------------------------
 
@@ -124,7 +124,7 @@ class EnableBanking(Source):
         if asked and asked["of"] == self._whose() and time.time() - asked["at"] < LINK_SECONDS:
             raise NeedsYou(text, kind="link", link=asked["link"])
         if not self.config.get("redirect_url"):
-            raise Failed("Fuffies does not know its own address, so the bank could not send you back.")
+            raise Failed("The public address of Fuffies is not configured, so the bank cannot send you back.")
         country, psu = str(self.config.get("country") or "DE").strip().upper(), self.config.get("psu") or "personal"
         try:
             bank = self._find_bank(country, psu)
@@ -139,7 +139,7 @@ class EnableBanking(Source):
         except Over:
             raise Failed("Enable Banking could not start the consent.") from None
         if not str(link or "").startswith("https://"):
-            raise Failed("Enable Banking gave no link to the bank.")
+            raise Failed("Enable Banking returned no link to the bank.")
         # An older link may still be open in the browser, so its state stays good.
         self.memory["states"] = [*self.memory.get("states", [])[-2:], state]
         self.memory["asked"] = {"link": link, "at": int(time.time()), "of": self._whose()}
@@ -153,22 +153,22 @@ class EnableBanking(Source):
         close = [n for n in names if self.bank.casefold() in n][:5] or difflib.get_close_matches(
             self.bank.casefold(), names, 5)
         close = ", ".join(names[n]["name"] for n in close)
-        raise Failed(f"Enable Banking knows no bank “{self.bank}” in {country}."
-                     + (f" Did you mean: {close}?" if close else ""))
+        raise Failed(f"Enable Banking has no bank named “{self.bank}” in {country}."
+                     + (f" Did you mean {close}?" if close else ""))
 
     def _take_answer(self, answer):
         given = parse_qs(answer.split("#")[0].split("?", 1)[-1])
         state, code = given.get("state", [""])[0], given.get("code", [""])[0]
         states = [hmac.compare_digest(state.encode(), s.encode()) for s in self.memory.get("states", [])]
         if not any(states):
-            raise Failed("This answer does not belong to a request of Fuffies. Start again with the link.")
+            raise Failed("This response does not match the request. Open the link again.")
         self._forget()
         if not code:
-            raise Failed("The bank did not get your consent. The next run asks again.")
+            raise Failed("You did not give your consent at the bank. Fuffies will ask again at the next update.")
         try:
             data = self._call("POST", "/sessions", json={"code": code})
         except Over:
-            raise Failed("The consent came too late. The next run asks again.") from None
+            raise Failed("The consent came too late. Fuffies will ask again at the next update.") from None
         until = (data.get("access") or {}).get("valid_until")
         try:
             until = datetime.fromisoformat(until)
@@ -177,7 +177,7 @@ class EnableBanking(Source):
             until = datetime.now(UTC) + CONSENT
         accounts = self._accounts(data.get("accounts") or [])
         if not data.get("session_id") or not accounts:
-            raise Failed("The bank gave its consent for no account. The next run asks again.")
+            raise Failed("The consent does not include any account. Fuffies will ask again at the next update.")
         self.memory["session"] = {"id": data["session_id"], "until": until.isoformat(), "of": self._whose()}
         self.memory["accounts"] = accounts
 
@@ -226,7 +226,7 @@ class EnableBanking(Source):
             raise failures[0]
         ends = self._ends()
         if ends - datetime.now(UTC) <= WARN:
-            notes.append(f"{self.bank} wants a new consent by {ends.day} {ends:%B %Y}.")
+            notes.append(f"{self.bank} needs a new consent by {ends.day} {ends:%B %Y}.")
         found.note = " ".join(notes)
         return found
 
@@ -235,7 +235,7 @@ class EnableBanking(Source):
         name = account["name"]
         doubt = doubtful(self.memory, account["key"], [r.day for r in rows if not r.pending], start)
         if doubt or not complete:
-            notes.append(f"The bank did not send all bookings of {name}; that is probably its error.")
+            notes.append(f"The bank did not send all transactions for {name}. This is probably a problem at the bank.")
         try:
             listed = self._call("GET", f"/accounts/{account['uid']}/balances").get("balances") or []
         except Over:

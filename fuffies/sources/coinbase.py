@@ -18,7 +18,7 @@ from . import Failed, Field, Found, Row, Source, Statement, Wallet
 
 HOST = "api.coinbase.com"
 PAGES = 20  # of 100 movements; more than that is not listed
-BAD_KEY = "The private key is not complete. Copy it from the file that Coinbase gave you."
+BAD_KEY = "The private key is incomplete. Copy it from the file you downloaded from Coinbase."
 
 
 def read_key(name, text):
@@ -47,18 +47,18 @@ def read_key(name, text):
     except (ValueError, TypeError, binascii.Error):
         raise Failed(BAD_KEY) from None
     if not isinstance(key, ed25519.Ed25519PrivateKey) and getattr(getattr(key, "curve", 0), "name", "") != "secp256r1":
-        raise Failed("This is not a key for Coinbase.")
+        raise Failed("This is not a Coinbase API key.")
     return name, key
 
 
 class Coinbase(Source):
     kind = "coinbase"
     title = "Coinbase"
-    about = "What your Coinbase account holds. Needs an API key of the Coinbase Developer Platform that can only view."
+    about = "Balances of your Coinbase account. Needs a view-only API key from the Coinbase Developer Platform."
     fields = (
-        Field("name", "Name of the API key", needed=False,
-              hint="organizations/…/apiKeys/…, not needed if you paste the whole file below"),
-        Field("key", "Private key", "secret", "The private key, or the whole JSON file. The key needs only “View”."),
+        Field("name", "API key name", needed=False,
+              hint="organizations/…/apiKeys/…, not needed if you paste the whole JSON file below"),
+        Field("key", "Private key", "secret", "The key or the whole JSON file. Only the “View” permission is needed."),
     )
     transport = None  # tests put theirs here
 
@@ -75,19 +75,19 @@ class Coinbase(Source):
         try:
             answer = self.client.get(f"https://{HOST}{path}", headers={"Authorization": f"Bearer {token}"})
         except httpx.HTTPError:
-            raise Failed("Coinbase does not answer.") from None
+            raise Failed("Coinbase is not responding.") from None
         if answer.status_code == 401:
-            raise Failed("Coinbase refuses the API key. It may be deleted, or bound to another IP address.")
+            raise Failed("Coinbase rejected the API key. It may have been deleted or restricted to another IP address.")
         if answer.status_code == 403:
-            raise Failed("The API key may not view the account. Give it the permission “View”.")
+            raise Failed("The API key cannot view the account. Give it the “View” permission.")
         if answer.status_code == 429:
-            raise Failed("Coinbase got too many questions. The next run tries again.")
+            raise Failed("Too many requests to Coinbase. Fuffies will try again at the next update.")
         if answer.status_code != 200:
-            raise Failed(f"Coinbase answers with error {answer.status_code}.")
+            raise Failed(f"Coinbase returned an error ({answer.status_code}).")
         try:
             return answer.json()
         except ValueError:
-            raise Failed("Coinbase gave an answer that makes no sense.") from None
+            raise Failed("Unexpected response from Coinbase.") from None
 
     def _pages(self, path, most):
         """All entries of a list; None if there are more than `most` pages."""
@@ -99,7 +99,7 @@ class Coinbase(Source):
             if not path:
                 return out
             if not path.startswith("/v2/"):
-                raise Failed("Coinbase gave an answer that makes no sense.")
+                raise Failed("Unexpected response from Coinbase.")
         return None
 
     def fetch(self, since, answer=None):
@@ -108,7 +108,7 @@ class Coinbase(Source):
         with httpx.Client(transport=self.transport, timeout=30) as self.client:
             accounts = self._pages("/v2/accounts?limit=100", PAGES)
             if accounts is None:
-                raise Failed("Coinbase lists more accounts than anybody can have.")
+                raise Failed("Unexpected response from Coinbase: too many accounts.")
             for a in accounts:
                 units, currency, key = Decimal(a["balance"]["amount"]), a["balance"]["currency"], a["id"]
                 if not units and key not in seen:
@@ -125,7 +125,7 @@ class Coinbase(Source):
             except Failed:
                 rights = {}
         if rights.get("can_trade") or rights.get("can_transfer"):
-            found.note = "This API key may do more than view. A key that can only view is safer."
+            found.note = "This API key can do more than view. A view-only key is safer."
         self.memory["seen"] = sorted(seen)
         return found
 

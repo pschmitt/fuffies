@@ -16,6 +16,7 @@ from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
 from .logos import could_be_person, payees
 from .patterns import Guess, payee_key, recurring
+from .sources.prices import coin_name
 
 NOTE = 50
 SHARED_CATEGORY = "SharedAccount"
@@ -341,7 +342,8 @@ class Views:
 
     def accounts(self):
         def held(rows):
-            return [{"currency": c, "units": float(u), "cost": euro(cost) if cost else None,
+            return [{"currency": c, "name": self.name_held(c), "icon": self.book.account_icon(c, self.name_held(c)),
+                     "units": float(u), "cost": euro(cost) if cost else None,
                      "price": float(p) if p is not None else None, "priceDay": day, "value": euro(v)}
                     for c, u, cost, p, day, v in rows if c != BASE]
         out = []
@@ -365,6 +367,17 @@ class Views:
                 "holdings": held([(w["currency"], units, None, price, day, value)]), "balance": euro(value),
                 "closed": False, "pending": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
         return out
+
+    def name_held(self, currency):
+        """How a coin or share is called: the ledger may only repeat the short name."""
+        name = self.ledger.names.get(currency)
+        return name if name and name != currency else coin_name(currency) or currency
+
+    def held_names(self):
+        """Coins and shares there are now."""
+        held = {h[0] for a in self.ledger.accounts for h in self.holdings(a)}
+        held |= {w["currency"] for w in self.live.wallets}
+        return [self.name_held(c) for c in sorted(held - {BASE}) if self.name_held(c) != c]
 
     def look(self, account, wallet=None, coin=""):
         """How an account is called and shown."""
@@ -412,7 +425,7 @@ class Views:
 
     @staticmethod
     def category_name(category):
-        return "To the shared account" if category == SHARED_CATEGORY else humanise(category)
+        return "To shared account" if category == SHARED_CATEGORY else humanise(category)
 
     @staticmethod
     def main_category(b):
