@@ -71,6 +71,14 @@ def ranked(amounts, name):
     return [{"id": c, "name": name(c), "amount": euro(v)} for c, v in sorted(amounts.items(), key=lambda i: -i[1]) if v]
 
 
+def cost_now(units, cost, now, price):
+    """What a coin or share cost when the source knows of more or less than the ledger. A little more, such as
+    staking income or a new purchase, counts at today's price, so it adds no gain. A sale takes its part of the cost."""
+    if not cost or units <= 0 or abs(now - units) > units / 4:
+        return None  # too much is unknown
+    return cost + (now - units) * price if now > units else cost * now / units
+
+
 class Views:
     def __init__(self, ledger: Ledger, decided: Decisions | None = None, live: Live | None = None, today=None,
                  logos=None):
@@ -281,7 +289,7 @@ class Views:
                 price, day = self.price(currency, month)
             now = live.pop(currency, units)
             if now != units and price is not None:
-                units, cost = now, None  # nobody told what the difference cost
+                units, cost = now, cost_now(units, cost, now, price)
             if units:
                 out.append((currency, units, cost, price, day, cost if price is None else units * price))
         for currency, units in live.items():

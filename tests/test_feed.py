@@ -247,7 +247,7 @@ def test_coins_the_ledger_already_counts(feed, tmp_path):
     feed.assign(feed.bank, "w", "w")
     assert held() == (100000, [(2, 60000)]) and views().own() == 225000  # a wallet of its own, on top
     feed.assign(feed.bank, "w", "Assets:Vault:Coins")
-    assert held() == (125000, [(2.5, None)]) and views().own() == 125000
+    assert held() == (125000, [(2.5, 85000)]) and views().own() == 125000
     invested = {m["month"]: m["invested"] for m in views().wealth("2026-03")}
     assert invested == {"2026-03": 100000, "2026-04": 100000, "2026-05": 120000, "2026-06": 125000}
     feed.take(feed.bank, Found(wallets=[Wallet("w", "Cold", "BTC", Decimal(2))]), TODAY)
@@ -305,3 +305,11 @@ def test_left_is_what_came_in_minus_what_was_spent(feed, tmp_path):
     assert left("2026-05") == (-300, "income")  # nothing came in
     assert left("2026-06") == (800, "usual")  # the salary may still come
     assert left("2026-04", date(2026, 4, 20)) == (4800, "income")
+
+
+def test_what_a_coin_cost_when_the_amount_moved():
+    from fuffies.views import cost_now
+    held, cost, price = Decimal(2), Decimal(600), Decimal(500)
+    assert cost_now(held, cost, Decimal("2.1"), price) == 650  # more than booked: at today's price, no gain
+    assert cost_now(held, cost, Decimal("1.5"), price) == 450  # sold a quarter
+    assert cost_now(held, cost, Decimal(3), price) is None and cost_now(held, None, Decimal("2.1"), price) is None
