@@ -32,7 +32,7 @@ IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"
 
 
 NO_READER = "no AI is set up for PDF files that Fuffies cannot read for sure by itself"
-WAITS = 2  # goes up when Fuffies itself learns to read more PDF files, so that waiting ones are tried again
+WAITS = 3  # goes up when Fuffies itself learns to read more PDF files, so that waiting ones are tried again
 PDFIUM = threading.Lock()  # the library is not made for two threads
 
 

@@ -49,6 +49,7 @@ PLUS = re.compile(r"\bcredit(?:eur|or)?\b|\bhaben\b|\bgutschrift(?:en)?\b|money 
                   r"|zahlungseingang|entrees?\b|incoming|deposits?")
 RUNNING = re.compile(r"\bsolde\b|\bsaldo\b|kontostand|\bbalance\b")
 CURRENCY = re.compile(r"\b(EUR|USD|GBP|CHF|PLN|SEK|NOK|DKK|CZK|HUF|RON|LUF|DEM|FRF)\b")
+NAMED = re.compile(r"\s*(?:kontoname|kontobezeichnung|account name|nom du compte)\s*:\s*(\S.*)", re.I)
 NUMBER = re.compile(r"(?:konto(?:nummer|-?nr\.?)?|compte(?: courant)?(?: n[o°]?\.?)?|n[o°]\.? (?:de |du )?compte"
                     r"|account(?: number| no\.?)?)\s*[:\t ]\s*((?:\d[\d ]{4,20}\d)[a-z]?)")
 
@@ -538,7 +539,8 @@ def statement(table, solved, lines, several=None):
         raise Failed("the days in this PDF do not fit its period")
     since, until = min([start, *days]), max([end, *days])
     key, tail = one_of(*several, closing, table.amounts) if several else account(around)
-    return Statement(key=key, name=f"Account {tail}", rows=rows, since=since, until=until, balance=closing,
+    name = f"Account {tail}" if len(tail) == 4 else tail
+    return Statement(key=key, name=name, rows=rows, since=since, until=until, balance=closing,
                      balance_day=until, currency=currency(lines, table))
 
 
@@ -660,6 +662,11 @@ def one_of(overview, title, closing, amounts):
         name = re.sub(r"\W", "", listed[0].text[:amounts(listed[0])[-1].start]).upper()
         if re.search(r"\d{4}$", name):
             return f"file:{name}", name[-4:]
+    # Some have no number at all, only the name their owner gave them.
+    names = {" ".join(hit[1].split()) for line in page if (hit := NAMED.match(line.text))}
+    if not (over or near or told) and len(names) == 1:
+        name = names.pop()[:60]
+        return f"file:{name}", name
     raise Failed("the PDF does not say which of its accounts is which")
 
 

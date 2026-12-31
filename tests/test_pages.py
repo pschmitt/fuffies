@@ -122,6 +122,16 @@ def test_two_accounts_keep_their_own_numbers():
         read("x.pdf", pdf(both))
 
 
+def test_a_pocket_without_a_number_keeps_its_name():
+    first = account("Girokonto", "03.02.2026", "+100,00", "-10,00", "+90,00")
+    second = account("Kontoname: Rainy day", "03.02.2026", "+500,00", "+10,00", "+510,00")
+    head = [[(50, "Alle Beträge in EUR")], [(50, f"IBAN: {MINE}")]]
+    found = read("x.pdf", pdf([*head, *first], second)).statements
+    assert [(s.key, s.name) for s in found] == [(MINE, "Account 3000"), ("file:Rainy day", "Rainy day")]
+    with pytest.raises(NoReader):  # two of the same name could be mixed up
+        read("x.pdf", pdf([*head, *first], second, second))
+
+
 def test_no_account_no_statement():
     with pytest.raises(NoReader):
         one(german(*SHOP)[1:])
