@@ -15,7 +15,7 @@ import pytest
 from fuffies import documents
 from fuffies.ai import Reader
 from fuffies.documents import Shelf, pack, read, unpack
-from fuffies.sources import Failed, Row, Statement
+from fuffies.sources import Failed, Found, Row, Statement
 from fuffies.sources import mail as mail_module
 from fuffies.sources.folder import Folder, watch
 from fuffies.sources.mail import Mail, mailbox_name
@@ -457,6 +457,16 @@ def test_folder(tmp_path, monkeypatch):
     (tmp_path / "a.xml").unlink()
     later, _ = look(tmp_path, memory)
     assert len(later.statements) == 3 and later.note == ""
+
+
+def test_folder_reads_the_newest_first(tmp_path, monkeypatch):
+    for n, name in enumerate(("c.pdf", "a.pdf", "b.pdf")):
+        (tmp_path / name).write_bytes(b"%PDF " + name.encode())
+        os.utime(tmp_path / name, (10**9 + n, 10**9 + n))
+    asked = []
+    monkeypatch.setattr("fuffies.documents.read", lambda name, content, ai: asked.append(name) or Found())
+    look(tmp_path, {}, reader=object())
+    assert asked == ["b.pdf", "a.pdf", "c.pdf"]
 
 
 def test_folder_choices(tmp_path):

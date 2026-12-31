@@ -360,20 +360,20 @@ class Views:
             price, day = self.price(w["currency"])
             units, value = w["days"][-1][1], self.wallet_value(w)
             out.append({
-                **self.look(w["id"], w["name"]), "id": w["id"], "bank": w["name"], "name": w["name"],
+                **self.look(w["id"], w["name"], w["currency"]), "id": w["id"], "bank": w["name"], "name": w["name"],
                 "shared": False, "atCost": False, "invested": True,
                 "holdings": held([(w["currency"], units, None, price, day, value)]), "balance": euro(value),
                 "closed": False, "pending": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
         return out
 
-    def look(self, account, wallet=None):
+    def look(self, account, wallet=None, coin=""):
         """How an account is called and shown."""
         own = self.decided.accounts.get(account, {})
         parts = [p for p in account.split(":")[1:] if p != "Joint"]
         bank, name = spaced(parts[0]), spaced(":".join(parts[1:]))
         return {"title": own.get("name") or wallet or (f"{bank} {name}" if name and name != bank else bank),
                 "given": own.get("name") or None, "logo": own.get("logo", ""), "picture": bool(own.get("picture")),
-                "icon": self.book.account_icon(account, "" if wallet else bank)}
+                "icon": self.book.account_icon(account, coin if wallet else bank)}
 
     # --- contacts ----------------------------------------------------------
 

@@ -23,6 +23,10 @@ dropbox.com dropbox
 paypal.com paypal
 klarna.com klarna
 vivid.money vivid vividmoney
+getmonero.org xmr monero
+wuestenrot.de wuestenrot wustenrot
+post.lu postccp
+banquepopulaire.fr bpalc
 ebay.com ebay kleinanzeigen=kleinanzeigen.de
 etsy.com etsy
 aliexpress.com aliexpress alibaba=alibaba.com temu=temu.com shein=shein.com
@@ -193,7 +197,7 @@ tk.de technikerkrankenkasse
 aok.de aok
 barmer.de barmer
 dak.de dak
-ing.com ing ingdiba diba
+ing.com ing ingdiba diba ingdirect
 commerzbank.de commerzbank
 comdirect.de comdirect
 deutsche-bank.de deutschebank
@@ -219,7 +223,7 @@ binance.com binance
 boursobank.com boursobank boursorama
 lcl.fr lcl
 bnpparibas.com bnpparibas bnp
-societegenerale.com societegenerale
+societegenerale.com societegenerale socgen
 credit-agricole.fr creditagricole
 creditmutuel.fr creditmutuel
 cic.fr cic

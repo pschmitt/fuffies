@@ -38,7 +38,8 @@ class Folder(Source):
         """Every statement the folder ever had. A file is read once, and again only when it changes."""
         root = Path(self.config["path"])
         try:
-            names = list(self._files(root))
+            # The newest first: a statement of today does not wait until the AI has been through old files.
+            names = sorted(self._files(root), key=lambda found: -found[1].st_mtime_ns)
         except OSError:
             raise Failed("The folder cannot be read. Does it exist, and may Fuffies read it?") from None
         shelf, ai = Shelf(self.memory), self.config.get("reader")
