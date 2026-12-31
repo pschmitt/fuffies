@@ -1,8 +1,8 @@
 import { wealthChart } from './charts.js';
-import { cents, count, dayFull, dayNear, dayShort, euros, h, number, shift, signed } from './lib.js';
+import { cents, count, dayFull, dayNear, euros, h, number, shift, signed, written } from './lib.js';
 import { icon } from './icon.js';
 import { propertyPart } from './loans.js';
-import { app, big, draw, head } from './ui.js';
+import { app, big, draw, head, sheet } from './ui.js';
 
 export const RANGES = [['1', '1 year', 12], ['2', '2 years', 24], ['5', '5 years', 60], ['all', 'All', 1200]];
 export const firstMonth = (range) => {
@@ -12,18 +12,51 @@ export const firstMonth = (range) => {
 };
 
 const DAY = 86400000;
-/** How many, and what one costs. A price is from today unless it says otherwise. */
-const pieces = (x) => {
-  const old = x.priceDay && Date.now() - new Date(x.priceDay) > 5 * DAY ? ` on ${dayShort(x.priceDay)}` : '';
-  const unit = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x.currency) ? (x.units === 1 ? 'share' : 'shares') : x.currency; // an ISIN says nothing
-  return h('span', { class: 'small quiet' }, `${number(x.units)} ${unit}${x.price === null ? ', at purchase price' : ` × ${cents(x.price)}${old}`}`);
+const since = (day) => Date.now() - new Date(day);
+const percent = written({ style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+
+/** How many: "0.0507 BTC", "6.88 shares". An ISIN says nothing. */
+const amount = (x, exactly) => {
+  const unit = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x.currency) ? (x.units === 1 ? 'share' : 'shares') : x.currency;
+  return `${exactly ? number(x.units) : brief(x.units)} ${unit}`;
 };
-const gain = (x) => {
-  const more = x.price === null || !x.cost ? 0 : x.value - x.cost;
-  return Math.abs(more) >= 0.005 && h('span', { class: `small gain ${more > 0 ? 'plus' : 'alarm'}` },
-    signed(more), h('span', { class: 'hidden' }, ' since purchase'));
-};
-const holding = (x) => h('li', null, icon(x.name, x.icon), h('span', { class: 'who' }, x.name), h('span', { class: 'sum' }, cents(x.value)), pieces(x), gain(x));
+const brief = written({ maximumSignificantDigits: 3 });
+/** What it gained since it was bought, null if the price or the cost is not known. */
+const gained = (x) => (x.price === null || !x.cost ? null : x.value - x.cost);
+const tone = (value) => (Math.abs(value) < 0.005 ? 'quiet' : value > 0 ? 'plus' : 'alarm');
+
+function openPosition(x) {
+  const more = gained(x);
+  const line = (name, value) => value && h('li', null, h('span', null, name), h('span', { class: 'sum' }, value));
+  sheet(x.name, h('ul', { class: 'accounts' },
+    line('Value', cents(x.value)),
+    more !== null && line('Gain since purchase', h('span', { class: tone(more) }, `${signed(more)} (${percent(more / x.cost)})`)),
+    line('Amount', amount(x, true)),
+    x.price === null ? line('Current price', 'Unknown') : line(`Price${x.priceDay ? ` on ${dayNear(x.priceDay)}` : ''}`, cents(x.price)),
+    x.cost && line('Purchase price', cents(x.cost)),
+    line('Account', x.account.title)),
+  h('a', { class: 'more', href: `/bookings?account=${encodeURIComponent(x.account.id)}` }, 'View transactions'));
+}
+
+/** Everything held in all accounts, one row each, the biggest first. */
+function positions(accounts) {
+  const all = accounts.flatMap((account) => {
+    const rest = account.balance - account.holdings.reduce((sum, x) => sum + x.value, 0);
+    return [...account.holdings.map((x) => ({ ...x, account })), ...(Math.abs(rest) >= 0.015 ? [{ account, name: account.title, icon: account.icon, value: rest }] : [])];
+  }).sort((x, y) => y.value - x.value);
+  const row = (x) => {
+    const text = [icon(x.name, x.icon), h('span', { class: 'who' }, x.name), h('span', { class: 'sum' }, cents(x.value))];
+    if (!x.currency) return h('li', null, h('a', { href: `/bookings?account=${encodeURIComponent(x.account.id)}` }, text, h('span', { class: 'small quiet' }, 'Cash')));
+    const more = gained(x); const twice = all.some((y) => y !== x && y.currency === x.currency);
+    const old = x.priceDay && since(x.priceDay) > 5 * DAY;
+    return h('li', null, h('button', { class: 'position', onclick: () => openPosition(x) }, text,
+      h('span', { class: 'small quiet' }, amount(x), twice && `, ${x.account.title}`),
+      x.price === null ? h('span', { class: 'small quiet gain' }, 'at purchase price') : old ? h('span', { class: 'small quiet gain' }, `price of ${dayNear(x.priceDay)}`)
+        : more !== null && h('span', { class: `small gain ${tone(more)}` }, percent(more / x.cost), h('span', { class: 'hidden' }, ' since purchase'))));
+  };
+  const small = all.filter((x) => Math.abs(x.value) < 1); const rest = all.filter((x) => !small.includes(x));
+  return [h('ul', { class: 'lines' }, rest.map(row)), small.length > 0 && h('details', null, h('summary', null, `${count(small.length, 'position')} under ${euros(1)}`), h('ul', { class: 'lines' }, small.map(row)))];
+}
 
 export function wealthView(accounts, series, range, loans) {
   if (!accounts.length && !loans?.loans.length) {
@@ -35,10 +68,12 @@ export function wealthView(accounts, series, range, loans) {
   const sum = (list) => list.reduce((all, a) => all + a.balance, 0);
   const list = (items) => h('ul', { class: 'lines' }, [...items].sort((a, b) => b.balance - a.balance).map((a) => h('li', null, h('a', { href: `/bookings?account=${encodeURIComponent(a.id)}` },
     icon(a.title, a.icon), h('span', { class: 'who' }, a.title), h('span', { class: 'sum' }, cents(a.balance)),
-    a.holdings.length === 1 ? [pieces(a.holdings[0]), gain(a.holdings[0])]
-      : h('span', { class: 'small quiet' }, a.holdings.length ? `${a.holdings.length} positions` : `Last transaction ${dayNear(a.last)}`, a.pending ? `, ${signed(a.pending)} pending` : null)),
-  a.holdings.length > 1 && h('ul', { class: 'holdings' }, [...a.holdings].sort((x, y) => y.value - x.value).map(holding)))));
-  const group = (title, items, note) => items.length > 0 && h('section', null, head(title, h('span', { class: 'quiet' }, note || euros(sum(items)))), list(items));
+    note(a) && h('span', { class: 'small quiet' }, note(a))))));
+  // Only what is out of the ordinary: a balance of today needs no second line.
+  const note = (a) => [a.pending && `${signed(a.pending)} pending`, !a.holdings.length && since(a.last) > 45 * DAY && `Last transaction ${dayNear(a.last)}`].filter(Boolean).join(', ');
+  const group = (title, items, body, apart) => items.length > 0 && h('section', null, head(title, h('strong', null, euros(sum(items)))),
+    apart && h('p', { class: 'small quiet apart' }, 'Not included in the net worth above'), body(items));
+  const invested = own.filter((a) => a.invested);
   const first = series[0]; const change = first && Math.round(sum(own) - first.cash - first.invested);
   const chart = h('div', { class: 'draw' });
   const view = [
@@ -50,8 +85,9 @@ export function wealthView(accounts, series, range, loans) {
       h('div', { class: 'chips' }, RANGES.map(([id, name]) => h('button', { class: 'chip', 'aria-pressed': String(id === range), onclick: () => app.go(id === '2' ? '/wealth' : `/wealth?range=${id}`, true) }, name))),
       chart),
     h('div', { class: 'pair' },
-      h('div', null, group('Cash', own.filter((a) => !a.invested)), group('Investments', own.filter((a) => a.invested)), propertyPart(loans)),
-      h('div', null, group('Shared accounts', shared, `${euros(sum(shared))}, not included above`),
+      h('div', null, group('Cash', own.filter((a) => !a.invested), list), group('Investments', invested, (items) => [positions(items),
+        items.length > 1 && h('details', null, h('summary', null, `By account (${items.length})`), list(items))]), propertyPart(loans)),
+      h('div', null, group('Shared accounts', shared, list, true),
         old.length > 0 && h('details', null, h('summary', null, count(old.length, 'empty or closed account')), list(old)),
         h('div', null, h('a', { class: 'more', href: '/contacts?show=accounts' }, 'Edit names and icons')))),
   ];

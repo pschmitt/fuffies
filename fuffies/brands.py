@@ -27,6 +27,9 @@ getmonero.org xmr monero
 bitcoin.org bitcoin btc
 ethereum.org ethereum
 circle.com eurocoin usdcoin
+dogecoin.com dogecoin
+rheinmetall.com rheinmetall
+deutschepost.de deutschepost
 wuestenrot.de wuestenrot wustenrot
 post.lu postccp
 banquepopulaire.fr bpalc

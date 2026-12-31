@@ -91,6 +91,12 @@ const ANSWERS = 'answers';
 export const local = { away: false };
 
 /** `body` goes as JSON, `file` as it is. */
+/** Waits for something the page must not be left for, such as an upload. */
+export async function busy(task) {
+  local.busy = (local.busy || 0) + 1;
+  try { return await task; } finally { local.busy -= 1; }
+}
+
 export async function call(path, { method = 'GET', body, file, signal, wait = true } = {}) {
   const read = method === 'GET';
   const here = async () => (read ? local.read?.(path) : wait ? local.write?.(path, method, body) : undefined);
@@ -104,10 +110,11 @@ export async function call(path, { method = 'GET', body, file, signal, wait = tr
   try {
     // With a copy at hand nobody has to wait for a server that is out of reach.
     const limits = [signal, local.ready?.() && (read || method === 'PATCH') && AbortSignal.timeout(6000)].filter(Boolean);
-    response = await fetch(`${BASE}/api/v1${path}`, {
+    const ask = fetch(`${BASE}/api/v1${path}`, {
       method, signal: limits.length ? AbortSignal.any(limits) : undefined,
       headers: body ? { 'Content-Type': 'application/json' } : {}, body: file || (body && JSON.stringify(body)),
     });
+    response = await (read ? ask : busy(ask));
     if (response.status >= 502 && response.status <= 504) throw new Away();
   } catch (error) {
     if (signal?.aborted) throw error;

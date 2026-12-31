@@ -58,15 +58,17 @@ export function loansPart() {
 
 export function propertyPart(data) {
   if (!data?.loans.length) return null;
-  const line = (name, value, small) => h('li', null, h('span', null, name), h('span', { class: 'sum' }, cents(value)), small && h('span', { class: 'small quiet' }, small));
+  const line = (name, value, small, part) => h('li', null, h('span', null, name), h('span', { class: 'sum' }, cents(value)),
+    part !== undefined && h('span', { class: 'track tall' }, h('b', { class: 'kept', '--w': `${Math.min(Math.max(part, 0), 1) * 100}%` })), small && h('span', { class: 'small quiet' }, small));
   const change = (event) => attempt(async () => {
     await call('/settings', { method: 'PATCH', body: { countProperty: event.target.checked } }); await app.route();
   }).then((done) => { if (!done) event.target.checked = data.counted; });
-  return h('section', null, head('Property and loans', h('span', { class: 'quiet' }, data.counted ? euros(data.equity) : `${euros(data.equity)}, not included above`)),
+  return h('section', null, head('Property and loans', h('strong', null, euros(data.equity))),
+    !data.counted && h('p', { class: 'small quiet apart' }, 'Not included in the net worth above'),
     h('ul', { class: 'accounts' },
       data.loans.filter((l) => l.property !== null).map((l) => line('Property', l.property, `${l.terms.name}, your estimate of ${dayFull(l.terms.property.filter((v) => v.day <= l.today).map((v) => v.day).sort().at(-1))}`)),
-      data.loans.map((l) => line(h('a', { href: `/loans/${l.id}` }, l.terms.name), -l.debt, `Remaining debt, ${share(l.share)} repaid`)),
-      line(h('strong', null, 'Equity'), data.equity, 'Property minus loans')),
+      data.loans.map((l) => line(h('a', { href: `/loans/${l.id}` }, l.terms.name), -l.debt, `${share(l.share)} repaid`, l.share)),
+      data.loans.some((l) => l.property !== null) && line(h('strong', null, 'Equity'), data.equity, 'Property minus loans')),
     h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: data.counted, onchange: change }), 'Include in net worth'));
 }
 

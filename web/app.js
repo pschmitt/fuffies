@@ -60,6 +60,7 @@ function door(failed) {
 }
 
 function go(address, replace) {
+  if (app.outdated && !local.away && !local.busy) { location[replace ? 'replace' : 'assign'](inside(address)); return; }
   // The entry of a sheet that closes with this step is of no more use.
   history[replace || history.state?.sheet ? 'replaceState' : 'pushState'](null, '', inside(address));
   route();
@@ -426,4 +427,22 @@ start();
 route().then(attention).then(portrait);
 document.addEventListener('visibilitychange', () => renew());
 setInterval(() => { if (!document.hidden) attention(); }, 120000);
-if ('serviceWorker' in navigator && !BASE) navigator.serviceWorker.register('/sw.js');
+
+// A new version loads in the background. The open app changes to it when that disturbs nobody:
+// right after it was opened, while it is out of sight, or with the next tap on a page.
+let seen = Date.now(); let touched = false;
+const disturbs = () => local.busy || local.away || document.querySelector('dialog[open]') || [...document.querySelectorAll('input, textarea')].some((field) => field.type !== 'checkbox' && field.value !== field.defaultValue);
+const change = () => { if (app.outdated && !disturbs() && (document.hidden || (!touched && Date.now() - seen < 15000))) location.reload(); };
+if ('serviceWorker' in navigator && !BASE) {
+  const worker = navigator.serviceWorker; const first = !worker.controller;
+  let asked = Date.now();
+  const ready = worker.register('/sw.js');
+  const check = () => { asked = Date.now(); ready.then((r) => r.update()).catch(() => {}); };
+  worker.addEventListener('controllerchange', () => { if (!first) { app.outdated = true; change(); } });
+  addEventListener('pointerdown', () => { touched = true; }, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { change(); return; }
+    seen = Date.now(); touched = false; check();
+  });
+  setInterval(() => { if (!document.hidden && Date.now() - asked > 900000) check(); }, 60000);
+}
