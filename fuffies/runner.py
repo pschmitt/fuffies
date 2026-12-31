@@ -160,6 +160,8 @@ class Runner:
             found = await run_in_threadpool(worker.fetch, date.today() - BACK, answer)
             await run_in_threadpool(self.take, number, found)
             good = {} if found.missing else {"good": time.time()}
+            if found.soon:
+                good["due"] = time.time() + found.soon * 60
             self.feed.change_source(number, state="ok", message=found.note, missing=found.missing, question=None,
                                     memory=memory, **good)
         except NeedsYou as need:

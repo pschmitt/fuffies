@@ -534,8 +534,9 @@ def test_a_long_run_ends_early_and_keeps_what_it_read(tmp_path, monkeypatch):
     put(tmp_path / "b.pdf", pdf([*LINES, "Page 1"]))
     model = Model(said(), said())
     found, memory = look(tmp_path, {}, reader=model.reader())
-    assert "1 more file will be read" in found.note and len(model.answers) == 1
+    assert "1 more file will be read" in found.note and len(model.answers) == 1 and found.soon
     found, _ = look(tmp_path, memory, reader=model.reader())
+    assert found.soon is None
     assert "will be read" not in found.note and not model.answers
 
 

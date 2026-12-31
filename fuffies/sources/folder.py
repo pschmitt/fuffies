@@ -89,7 +89,9 @@ class Folder(Source):
                     problems.append((name, problem))
             seen[name] = [*mark, digest]
         self.memory["files"] = seen
-        return Found(statements=shelf.statements(), note=self._note(problems, later, away))
+        # What the AI has not read yet goes on at once, but nobody hurries an AI that is away.
+        return Found(statements=shelf.statements(), note=self._note(problems, later, away),
+                     soon=.5 if pdfs and later and not away else None)
 
     @staticmethod
     def _note(problems, later, away):

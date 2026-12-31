@@ -71,6 +71,7 @@ class Found:
     wallets: list[Wallet] = field(default_factory=list)
     prices: list[Price] = field(default_factory=list)
     note: str = ""  # one sentence worth telling, e.g. "The bank wants a new consent on 27 May."
+    soon: float | None = None  # minutes until the next run, if there is more to do before the usual time
     missing: str = ""  # what did not come although the rest did, e.g. "The savings account is unavailable."
 
 
