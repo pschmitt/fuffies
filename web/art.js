@@ -98,6 +98,7 @@ const EMBLEMS = [
   [/gift|flower|present/i, 'gift'],
   [/donat|charit|spende/i, 'heart'],
   [/tax|public|government/i, 'bank'],
+  [/reimburs|refund|erstattung|rembours/i, 'refresh'],
   [/interest|zinsen/i, 'percent'],
   [/fee|charge/i, 'receipt'],
   [/shop|cloth|fashion/i, 'bag'],

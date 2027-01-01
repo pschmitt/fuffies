@@ -201,7 +201,8 @@ class Ledger:
     def __init__(self, path):
         raw = dump(path)
         self.errors, self.files = raw["errors"], raw["files"]
-        self.categories = {"expense": set(), "income": set()}
+        # Money back from somebody is common, and no ledger of a bank export has an account for it.
+        self.categories = {"expense": set(), "income": {"Reimbursements"}}
         for account in raw["opened"]:
             root = account.partition(":")[0]
             if root in ("Expenses", "Income"):

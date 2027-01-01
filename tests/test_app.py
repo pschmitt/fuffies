@@ -220,3 +220,10 @@ def test_a_payment_can_be_a_transfer_between_the_own_accounts(client):
     assert client.patch(path, json={"category": "Transfer", "always": True}).status_code == 400
     assert client.patch(path, json={"category": None}).json()["category"] == "Salary"
     assert client.get(f"/api/v1/summary?month={month}").json()["income"] == before
+
+
+def test_money_back_has_a_category(client):
+    assert {"id": "Reimbursements", "name": "Reimbursements"} in client.get("/api/v1/categories").json()["income"]
+    one = client.get("/api/v1/bookings?category=Salary").json()["bookings"][0]["id"]
+    now = client.patch(f"/api/v1/bookings/{one}", json={"category": "Reimbursements"}).json()
+    assert (now["kind"], now["categoryName"]) == ("income", "Reimbursements")
