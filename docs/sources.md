@@ -135,8 +135,8 @@ after half an hour.
 
 [Woob](https://woob.tech) uses the websites of French banks like a customer does.
 Fuffies can start it once a day to read checking, savings and deposit accounts at
-**BoursoBank** and **LCL**. This has only been tested with an invented bank so far, not with
-a real account. If Enable Banking reaches your bank, prefer that: it is an official
+**BoursoBank** and **LCL**. BoursoBank is in use with a real account; LCL has only been tested
+with an invented one so far. If Enable Banking reaches your bank, prefer that: it is an official
 interface, while a website can change any day.
 
 Woob is a program of its own (LGPL) and not part of Fuffies. The NixOS module adds
