@@ -434,6 +434,10 @@ async function route() {
 
 Object.assign(app, { go, door, refresh, route, openBooking, portrait, attention });
 look();
+// The installed app has the screen's width, always: a slight pinch would leave it a little too wide. A browser still zooms.
+const installed = matchMedia('(display-mode: standalone)');
+const fit = () => { document.querySelector('meta[name=viewport]').content = `width=device-width, initial-scale=1, viewport-fit=cover${installed.matches ? ', maximum-scale=1' : ''}`; };
+fit(); installed.addEventListener('change', fit);
 addEventListener('popstate', () => { if (!backClosed()) route(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !['/bookings', '/sources', '/contacts'].includes(here()) && !here().startsWith('/loans/') && !document.querySelector('dialog[open]')) route(); });
 start();
