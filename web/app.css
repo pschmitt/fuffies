@@ -275,6 +275,8 @@ h3 { font-size: 1rem; font-weight: 700; margin: 24px 0 4px; }
 .accounts li + li { border-top: 1px solid var(--line); }
 .accounts .sum { font-weight: 650; text-align: right; }
 details summary { cursor: pointer; font-weight: 600; min-height: var(--tap); display: flex; align-items: center; }
+.sums span:nth-child(2) { margin-left: 10px; font-weight: 400; }
+.sums span:last-child { margin-left: auto; }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .chart text { fill: var(--quiet); font-size: 12px; font-family: inherit; }

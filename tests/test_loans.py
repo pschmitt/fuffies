@@ -221,6 +221,9 @@ def test_loans_over_http(client):  # noqa: F811
     assert made["next"]["payment"] == INSTALMENT and made["fixedUntil"] and made["property"] == 139000
     seen = made["check"]
     assert seen["found"] == seen["fits"] > 20 and not seen["different"] and not seen["missing"] and not seen["other"]
+    last = seen["payments"][0]
+    assert len(seen["payments"]) == seen["found"] and last["paid"] == INSTALMENT and not last["extra"]
+    assert round(sum(last[k] for k in ("principal", "interest", "insurance", "fees")), 2) == INSTALMENT
     table = client.get(f"{API}/loans/{number}/schedule").json()["rows"]
     assert len(table) == 240 and table[0]["date"] == loan(TODAY)["first"]
     assert client.get(f"{API}/copy").json()["loans"] == answer
@@ -257,5 +260,6 @@ def test_planned_against_paid(client):  # noqa: F811
     client.put(f"{API}/loans/{number}", json={**terms, "first": (TODAY + timedelta(200)).isoformat(), "rates": []})
     seen = client.get(f"{API}/loans/{number}").json()["check"]
     assert seen["fits"] == 0 and len(seen["other"]) == seen["found"]
+    assert "interest" not in seen["payments"][0]
     client.put(f"{API}/loans/{number}", json={**terms, "match": None})
     assert client.get(f"{API}/loans/{number}").json()["check"] is None

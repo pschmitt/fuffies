@@ -496,7 +496,7 @@ def check(views, schedule):
     match = schedule.terms["match"]
     if match is None:
         return None
-    found, paid, other = matching(views, match), defaultdict(list), []
+    found, paid, other, rows = matching(views, match), defaultdict(list), [], {}
     extras = [e for e in schedule.events if e["kind"] == "extra"]
     for b, amount in found:
         near = min(schedule.rows, key=lambda r: abs((r["day"] - b.day).days), default=None)
@@ -504,6 +504,7 @@ def check(views, schedule):
                         and abs(e["amount"] + e["charge"] - amount) <= 100), None)
         if special:
             extras.remove(special)
+            rows[b.id] = "extra"
         elif near and abs((near["day"] - b.day).days) <= 15:
             paid[near["n"]].append((b, amount))
         else:
@@ -516,12 +517,20 @@ def check(views, schedule):
             amount = sum(a for _, a in bookings)
             if amount == planned:
                 fits += 1
+                if len(bookings) == 1:
+                    rows[bookings[0][0].id] = r
             else:
                 different.append({"n": r["n"], "date": r["day"].isoformat(), "planned": euros(planned),
                                   "paid": euros(amount), "bookings": [b.id for b, _ in bookings]})
         elif since <= r["day"] < views.today - timedelta(days=7):
             missing.append({"n": r["n"], "date": r["day"].isoformat(), "planned": euros(planned)})
-    return {"found": len(found), "fits": fits, "different": different[::-1], "missing": missing[::-1],
+
+    def payment(b, amount):
+        row = rows.get(b.id)
+        parts = {k: euros(row[k]) for k in ("principal", "interest", "insurance", "fees")} if isinstance(row, dict) else {}
+        return {"id": b.id, "date": b.day.isoformat(), "paid": euros(amount), "extra": row == "extra", **parts}
+    return {"payments": [payment(b, a) for b, a in reversed(found)],
+            "found": len(found), "fits": fits, "different": different[::-1], "missing": missing[::-1],
             "other": [{"id": b.id, "date": b.day.isoformat(), "paid": euros(a)} for b, a in other[::-1]],
             "since": found[0][0].day.isoformat() if found else None,
             "paid": euros(sum(a for _, a in found))}

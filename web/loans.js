@@ -179,9 +179,14 @@ function checkPart(loan) {
     ...c.other.map((o) => [o.date, h('li', null, h('button', { class: 'more', onclick: open(o.id) }, `${cents(o.paid)} paid`), h('span', { class: 'sum' }, ''), h('span', { class: 'small quiet' }, `${dayFull(o.date)}, does not match an instalment`))]),
   ].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([, node]) => node);
   const all = c.fits + c.different.length + c.missing.length;
+  const split = (p) => (p.extra ? 'Extra repayment' : [['principal', 'principal'], ['interest', 'interest'], ['insurance', 'insurance'], ['fees', 'fees']].filter(([key]) => p[key]).map(([key, name]) => `${cents(p[key])} ${name}`).join(', '));
+  const payment = (p) => h('li', null, h('button', { class: 'more', onclick: open(p.id) }, dayFull(p.date)), h('span', { class: 'sum' }, cents(p.paid)), split(p) && h('span', { class: 'small quiet full' }, split(p)));
+  const older = c.payments.slice(4); const years = [...new Set(older.map((p) => p.date.slice(0, 4)))];
+  const ofYear = (year) => { const list = older.filter((p) => p.date.startsWith(year)); return h('details', null, h('summary', { class: 'sums' }, h('span', null, `${c.payments[3].date.startsWith(year) ? 'Earlier in ' : ''}${year}`), h('span', { class: 'quiet' }, count(list.length, 'payment')), h('span', null, cents(list.reduce((sum, p) => sum + p.paid, 0)))), h('ul', { class: 'accounts' }, list.map(payment))); };
   return h('section', null, head('Paid so far', h('span', { class: 'quiet' }, cents(c.paid))),
     h('p', null, odd.length ? `${c.fits} of ${count(all, 'instalment')} since ${monthYear(c.since)} were paid as planned.` : `${all === 1 ? 'The instalment' : `All ${all} instalments`} since ${monthYear(c.since)} ${all === 1 ? 'was' : 'were'} paid exactly as planned.`),
-    odd.length > 0 && h('div', null, h('ul', { class: 'accounts' }, odd.slice(0, 6)), odd.length > 6 && h('details', null, h('summary', null, `${odd.length - 6} more`), h('ul', { class: 'accounts' }, odd.slice(6)))));
+    odd.length > 0 && h('div', null, h('ul', { class: 'accounts' }, odd.slice(0, 6)), odd.length > 6 && h('details', null, h('summary', null, `${odd.length - 6} more`), h('ul', { class: 'accounts' }, odd.slice(6)))),
+    h('h3', null, 'Payments'), h('ul', { class: 'accounts' }, c.payments.slice(0, 4).map(payment)), years.map(ofYear));
 }
 
 const put = (loan, terms, done) => attempt(async () => { await call(`/loans/${loan.id}`, { method: 'PUT', body: terms }); await app.route(); }, done);
