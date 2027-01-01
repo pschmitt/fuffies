@@ -294,6 +294,16 @@ dyson.com dyson
 fairphone.com fairphone
 framework.com frameworkcomputer
 raspberrypi.com raspberrypi
+century21.fr century21
+impots.gouv.fr directiongeneraledesfinance directiongeneraledesfinances dgfip
+thetrainline.com trainline thetrainline
+nabucasa.com nabucasa
+orpi.com orpi
+nexity.fr nexity
+foncia.com foncia
+laforet.com laforet
+engelvoelkers.com engelvoelkers
+vonovia.de vonovia
 """.strip().splitlines():
     site, *names = line.split()
     for name in names:

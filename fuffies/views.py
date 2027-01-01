@@ -15,6 +15,7 @@ from . import loans
 from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
 from .logos import could_be_person, payees
+from .names import by_bank, plain_name
 from .patterns import Guess, payee_key, recurring
 from .sources.prices import coin_name
 
@@ -122,7 +123,7 @@ class Views:
 
     def name_of(self, booking):
         contact = self.contacts.get(booking.id)
-        return contact["name"] if contact else booking.payee or booking.note or "No name"
+        return contact["name"] if contact else plain_name(booking.payee) or booking.note or "No name"
 
     def _apply(self, booking):
         contact = self.book.find(booking.payee or booking.note, self.iban_of(booking))
@@ -427,7 +428,12 @@ class Views:
         """The other side of a booking. `bankName` is what the bank calls it."""
         contact, name = self.contacts.get(b.id), self.name_of(b)
         return {"payee": name, "bankName": b.payee, "contact": contact["id"] if contact else None,
-                "icon": self.book.icon(b.payee, contact)}
+                "icon": self.book.icon(b.payee, contact) or self.bank_icon(b, contact)}
+
+    def bank_icon(self, b, contact):
+        """A loan or a fee is paid to the bank itself."""
+        own = not contact and b.accounts and by_bank(b.payee)
+        return self.look(b.accounts[0])["icon"] if own else None
 
     def contact_list(self):
         """Every contact with what it has, and the names no logo is looked for."""
@@ -581,8 +587,8 @@ class Views:
         rows.writerow(["date", "amount", "currency", "payee", "note", "kind", "category", "shared", "accounts", "id",
                        "bank_name"])
         for b in self.find(**filters):
-            rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(self.name_of(b) if b.id in self.contacts else b.payee),
-                           safe(b.note), b.kind,
+            name = self.name_of(b) if b.payee or b.id in self.contacts else ""
+            rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(name), safe(b.note), b.kind,
                            self.main_category(b) or "", "yes" if b.shared else "", " ".join(b.accounts), b.id,
                            safe(b.payee)])
         return out.getvalue()

@@ -14,6 +14,7 @@ import { note, renew, start } from './offline.js';
 import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
+import { openStatements } from './statements.js';
 import { sourcesView, takeShared } from './sources.js';
 import { app, backClosed, draw, glyph, KINDS, once, problem, row, sheet, toast } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
@@ -225,7 +226,8 @@ async function showBookings(params, mine) {
   const tell = (data) => {
     const narrow = [...params.keys()].some((key) => key !== 'scope');
     total.replaceChildren(...(data.total ? [`${count(data.total, 'transaction')}${narrow ? `, ${signed(data.sum)} in total` : ''}. `,
-      h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Export CSV')] : []));
+      h('a', { href: `/api/v1/bookings.csv?${params}`, download: '' }, 'Export CSV'),
+      ...(params.get('account') ? [', ', h('button', { class: 'more', onclick: () => openStatements(params.get('account')) }, 'get statement')] : [])] : []));
     if (!data.total) {
       list.replaceChildren(h('p', { class: 'empty' }, params.get('open') ? 'All transactions are categorized.'
         : narrow || params.has('scope') ? 'No matching transactions. Try fewer words or a different filter.'

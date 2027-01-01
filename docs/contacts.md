@@ -43,6 +43,11 @@ Uploaded pictures are cut to 256 pixels and stored without metadata such as the
 place of a photo. If your sign-in provider puts a `picture` address into the ID
 token, that picture is used until you choose one.
 
+What a bank writes around a name does not count: `VIR SEPA PINEWOOD BANK` and
+`CARTE X1234 05/12 CORNER MARKET` are shown, and looked up, as `PINEWOOD BANK` and
+`CORNER MARKET`. The dialog of a transaction still has the name from the bank. Loan
+instalments and fees that the bank books for itself get the icon of the account.
+
 ## Logo services
 
 Without a key, nothing is asked and only letters and your pictures are shown.

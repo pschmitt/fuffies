@@ -43,9 +43,11 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   day and fetches the export. So far for PayPal, and untested for Trade Republic.
 - **BoursoBank and LCL**: optionally through [Woob](https://woob.tech), which signs
   in to their websites once a day. Not tried with a real account yet.
-- **Statements**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
+- **Statement files**: CSV, CAMT, MT940, OFX, QIF and PDF, read on your server and
   without counting anything twice. A PDF counts only if its transactions add up to
   its balances; an AI of your choice can help with scans.
+- **Statements on demand**: any account and period as PDF, CSV, CAMT.053, OFX or QIF,
+  or the bank's own file. See [Statements](docs/statements.md).
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.
@@ -93,6 +95,7 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 | [Home Assistant integration](https://github.com/pschmitt/homeassistant-fuffies) | sensors for balances, loans and the month, events for transactions |
 | [Contacts and logos](docs/contacts.md) | names, matches, logo search and what it sends |
 | [Loans](docs/loans.md) | terms, how the schedule is computed, what if |
+| [Statements](docs/statements.md) | the bank's files, and PDF, CSV, CAMT, OFX and QIF made by Fuffies |
 | [Sources and files](docs/sources.md) | connections, statements, watched folders, duplicates |
 
 ## License

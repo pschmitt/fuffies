@@ -11,6 +11,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
@@ -20,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import __version__, loans
+from . import __version__, loans, statements
 from .auth import FLOW, FLOW_SECONDS, SESSION, Auth, ingress
 from .contacts import KINDS, logo_of, match_key
 from .feed import Feed, Overlay, suggest
@@ -173,6 +174,67 @@ async def get_table(request):
     text = await run_in_threadpool(lambda: views.table(**filters(request)))
     return Response(text, media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="bookings-{views.today}.csv"', "Cache-Control": "no-store"})
+
+
+# --- statements ------------------------------------------------------------
+
+def period(request):
+    days = []
+    for name in ("from", "to"):
+        try:
+            days.append(date.fromisoformat(request.query_params.get(name, "")))
+        except ValueError:
+            raise Problem(400, f"{name} must be a date like 2026-01-31") from None
+    if days[0] > days[1]:
+        raise Problem(400, "the first day is after the last one")
+    return days
+
+
+async def extract_of(request):
+    state = request.app.state.data
+    views, (since, until) = await state.current(), period(request)
+    account = request.path_params["id"]
+    if account not in views.account_names or views.invested(account):
+        raise Problem(404, "there are no statements for this account")
+
+    def work():
+        iban = statements.iban_of(state.feed.streams(), account)
+        return statements.extract(views, account, since, min(until, views.today), iban, request.scope["fuffies.user"])
+    return await run_in_threadpool(work)
+
+
+async def get_statements(request):
+    x = await extract_of(request)
+    files = await run_in_threadpool(statements.originals, request.app.state.data.feed, request.path_params["id"],
+                                    x.since, x.until)
+    return JSONResponse({"iban": x.iban, "transactions": len(x.lines), "opening": float(x.opening),
+                         "closing": float(x.closing), "formats": list(statements.FORMATS), "files": files},
+                        headers={"Cache-Control": "no-store"})
+
+
+def download(name, content, kind):
+    return Response(content, media_type=kind, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}", "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"})
+
+
+async def get_statement(request):
+    kind = request.path_params["format"]
+    if kind not in statements.FORMATS:
+        raise Problem(404, "this format is not available")
+    x = await extract_of(request)
+    content = await run_in_threadpool(statements.make, kind, x, request.query_params.get("decimal") == ",")
+    return download(f"{x.name}.{kind}", content, statements.FORMATS[kind])
+
+
+async def get_original(request):
+    state, runner = request.app.state.data, request.app.state.runner
+    found = await run_in_threadpool(statements.original, state.feed, request.path_params["id"], runner.config_of)
+    if found is None:
+        raise Problem(404, "this file is not there any more")
+    name, content = found
+    kind = "application/pdf" if content.startswith(b"%PDF") else "application/octet-stream"
+    return download(name, content, kind)
 
 
 async def body_of(request):
@@ -873,6 +935,9 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
         Route(f"{api}/bookings/{{id}}", cached(get_booking)),
         Route(f"{api}/bookings.csv", get_table),
+        Route(f"{api}/accounts/{{id}}/statements", get_statements),
+        Route(f"{api}/accounts/{{id}}/statement.{{format}}", get_statement),
+        Route(f"{api}/statements/{{id}}", get_original),
         Route(f"{api}/plan", cached(lambda r, v: v.plan())),
         Route(f"{api}/limits/{{category}}", put_limit, methods=["PUT"]),
         Route(f"{api}/goals", save_goal, methods=["POST"]),

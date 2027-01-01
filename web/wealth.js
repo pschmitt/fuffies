@@ -2,6 +2,7 @@ import { priceChart, priced, wealthChart } from './charts.js';
 import { amount, call, cents, count, dayFull, dayNear, euros, h, shift, signed, written } from './lib.js';
 import { icon } from './icon.js';
 import { propertyPart } from './loans.js';
+import { openStatements } from './statements.js';
 import { app, big, draw, head, sheet } from './ui.js';
 
 export const RANGES = [['1', '1 year', 12], ['2', '2 years', 24], ['5', '5 years', 60], ['all', 'All', 1200]];
@@ -103,7 +104,7 @@ export function wealthView(accounts, series, range, loans) {
         items.length > 1 && h('details', null, h('summary', null, `By account (${items.length})`), list(items))]), propertyPart(loans)),
       h('div', null, group('Shared accounts', shared, list, true),
         old.length > 0 && h('details', null, h('summary', null, count(old.length, 'empty or closed account')), list(old)),
-        h('div', null, h('a', { class: 'more', href: '/contacts?show=accounts' }, 'Edit names and icons')))),
+        h('div', { class: 'sheet-links' }, h('button', { class: 'more', onclick: () => openStatements() }, 'Get statement'), h('a', { class: 'more', href: '/contacts?show=accounts' }, 'Edit names and icons')))),
   ];
   return { view, draw: () => series.length > 1 && draw(chart, (width) => wealthChart(width, series)) };
 }

@@ -18,6 +18,7 @@ let
       pyjwt
       pypdf
       pypdfium2
+      reportlab
       segno
       starlette
       uvicorn
@@ -35,14 +36,7 @@ let
   };
   # Its own interpreter, because the server starts the ledger reader with it.
   python = python3.withPackages requirements;
-  testPython = python3.withPackages (
-    p:
-    requirements p
-    ++ [
-      p.pytest
-      p.reportlab
-    ]
-  );
+  testPython = python3.withPackages (p: requirements p ++ [ p.pytest ]);
 in
 runCommand "fuffies-0.1.0"
   {

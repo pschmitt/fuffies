@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from .brands import brand
 from .contacts import fold
 from .ledger import spaced
+from .names import by_bank, payment_kind, plain_name
 
 log = logging.getLogger("fuffies")
 SIZE = 128
@@ -68,7 +69,7 @@ BUSINESS = re.compile(
 
 
 def without_prefix(name):
-    return PROCESSOR.sub("", CARD.sub("", name.strip())).strip()
+    return PROCESSOR.sub("", CARD.sub("", plain_name(name.strip()))).strip()
 
 
 def embedded(name):
@@ -99,7 +100,7 @@ def lookup(name):
 def famous(name):
     """The website of a company that everybody knows, without asking anybody."""
     words = fold(query(name)).split() or fold(without_prefix(name)).split()
-    site = brand(words)
+    site = brand(words) or brand(fold(without_prefix(name)).split())  # the second for "Century 21"
     if site is None and COMPANY.search(name):  # "Otto GmbH" is the shop, "Otto Example" is not
         site = brand(words[:1])
     return site
@@ -109,7 +110,10 @@ def could_be_person(name, note=""):
     """Two or more words and nothing that says company: better not ask anybody about it."""
     if PERSON.search(name):
         return True
-    if CARD.match(name) or PROCESSOR.match(name) or embedded(name) or COMPANY.search(name) or BUSINESS.search(note):
+    if payment_kind(name) == "sent":  # a surname alone is a person too
+        return not (COMPANY.search(plain_name(name)) or famous(name))
+    if (payment_kind(name) or CARD.match(name) or PROCESSOR.match(name) or embedded(name)
+            or COMPANY.search(name) or BUSINESS.search(note)):
         return False
     return len(re.findall(r"[^\W\d_]+", name)) > 1
 
@@ -285,7 +289,7 @@ def payees(views):
             if contact["kind"] != "company" or contact["logo"] or contact["picture"]:
                 continue
             name = contact["name"]
-        if not name or b.kind not in ("expense", "income", "invest"):
+        if not name or by_bank(name) or b.kind not in ("expense", "income", "invest"):
             continue
         doubt = not contact and could_be_person(name, b.note)
         (unsure if doubt else fine).setdefault(name, [0, b.day])[0] += 1

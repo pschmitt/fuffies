@@ -470,3 +470,18 @@ dialog .field { min-width: 0; }
 .finder .art { display: grid; place-items: center; color: var(--quiet); }
 .finder .art svg { width: 22px; height: 22px; }
 @media (min-width: 640px) { .finder { margin-top: 12vh; height: min(560px, 76vh); } }
+
+/* --- statements --- */
+.field.of > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.two .field { margin: 8px 0; min-width: 0; }
+.statement { min-height: 300px; }
+.statement h3 { margin-top: 18px; }
+.files { list-style: none; margin: 0; padding: 0; }
+.files li + li { border-top: 1px solid var(--line); }
+.files a { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: center; padding: 8px 0; min-height: var(--tap); color: inherit; text-decoration: none; }
+.files .glyph { grid-row: span 2; }
+.files .who { font-weight: 600; }
+.files .small { overflow-wrap: anywhere; }
+.files a:hover .who { text-decoration: underline; }
+.sheet-links { display: flex; flex-wrap: wrap; gap: 8px 24px; }

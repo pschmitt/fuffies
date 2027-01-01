@@ -527,7 +527,8 @@ def check(views, schedule):
 
     def payment(b, amount):
         row = rows.get(b.id)
-        parts = {k: euros(row[k]) for k in ("principal", "interest", "insurance", "fees")} if isinstance(row, dict) else {}
+        named = ("principal", "interest", "insurance", "fees") if isinstance(row, dict) else ()
+        parts = {k: euros(row[k]) for k in named}
         return {"id": b.id, "date": b.day.isoformat(), "paid": euros(amount), "extra": row == "extra", **parts}
     return {"payments": [payment(b, a) for b, a in reversed(found)],
             "found": len(found), "fits": fits, "different": different[::-1], "missing": missing[::-1],

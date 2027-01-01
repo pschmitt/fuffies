@@ -4,13 +4,14 @@ import { icon } from './icon.js';
 import { Away, call, dayShort, h, signed } from './lib.js';
 import { openPay } from './pay.js';
 import { openSettings } from './settings.js';
+import { openStatements } from './statements.js';
 import { app, KINDS, problem, sheet } from './ui.js';
 
 const PLACES = [
   ['Month', '/', icons.month], ['Transactions', '/bookings', icons.bookings], ['Plan', '/plan', icons.plan], ['Wealth', '/wealth', icons.wealth],
   ['Contacts', '/contacts', icons.people], ['Data sources', '/sources', icons.sources, 'add upload a statement connect a bank'],
 ];
-const DEEDS = [['New transfer', () => openPay(), icons.pay, 'pay girocode qr'], ['Settings', () => openSettings(), icons.settings, 'profile picture theme token sign out']];
+const DEEDS = [['New transfer', () => openPay(), icons.pay, 'pay girocode qr'], ['Get statement', () => openStatements(), icons.sources, 'download export pdf csv camt ofx qif bank statement'], ['Settings', () => openSettings(), icons.settings, 'profile picture theme token sign out']];
 const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** How well a name fits what was typed: lower is better, null is not at all. */

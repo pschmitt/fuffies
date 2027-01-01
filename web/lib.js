@@ -45,6 +45,8 @@ const alike = (format) => (value) => format.formatToParts(value).map((p) => (['d
 export const written = (options) => alike(new Intl.NumberFormat(locale, options));
 export const number = alike(plain);
 const counted = written({});
+/** The sign before the cents, here. */
+export const decimal = signs.decimal;
 export const euros = (value) => whole.format(Math.round(value) || 0);
 export const cents = (value) => exact.format(value);
 export const signed = (value) => plus.format(value);
