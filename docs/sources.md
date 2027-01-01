@@ -249,7 +249,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 | `bitcoin` | addresses and extended public keys, through an Esplora server |
 | `monero` | a wallet behind `monero-wallet-rpc` |
 | `coinbase` | balances, with a read-only API key |
-| `prices` | euro prices of coins from Kraken and CoinGecko |
+| `prices` | euro prices of coins from Kraken and CoinGecko, back to the day each was first held |
 
 ## Banks
 

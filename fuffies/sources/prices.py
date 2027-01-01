@@ -31,12 +31,24 @@ SPELLED = {  # where CoinGecko's name does not read well
     "XRP": "XRP", "USDC": "USD Coin", "AVAX": "Avalanche", "BNB": "BNB", "POL": "Polygon", "TON": "Toncoin",
     "TRX": "TRON", "NEAR": "NEAR", "HBAR": "Hedera", "STETH": "Staked Ether",
 }
+DRAWN = {  # coins with a picture in web/icons/coins
+    "BTC", "XMR", "ETH", "USDC", "USDT", "DAI", "LTC", "BCH", "XRP", "ADA", "SOL", "DOT", "DOGE", "XLM", "ATOM", "XTZ",
+    "ALGO", "LINK", "UNI", "AAVE", "AVAX", "TRX", "FIL", "ZEC", "DASH", "ETC", "BNB", "ICP", "WBTC", "POL",
+}
 DAYS = 700  # Kraken gives 720 candles, CoinGecko 365 days
 
 
 def coin_name(coin):
     """BTC: Bitcoin. None if it is no coin of the list."""
     return SPELLED.get(coin) or (COINS[coin].replace("-", " ").title() if coin in COINS else None)
+
+
+PICTURES = {name.lower(): f"/s/-/icons/coins/{coin.lower()}.svg" for coin in DRAWN for name in (coin, coin_name(coin))}
+
+
+def coin_picture(name):
+    """The address of a coin's picture, by its name or short name. None if there is none."""
+    return PICTURES.get((name or "").lower())
 
 
 def _day(seconds):
@@ -57,15 +69,17 @@ class Prices(Source):
         with httpx.Client(transport=self.transport, timeout=30) as self.client:
             for coin in coins:
                 known = memory.get(coin)  # [asked back to, last day there]
-                start = since
-                if known and known[0] <= since.isoformat():
-                    start = max(since, date.fromisoformat(known[1]))  # that day was not over yet
+                # As far back as the coin was held, so that its history is complete.
+                back = min(since, date.fromisoformat((self.config.get("first") or {}).get(coin) or since.isoformat()))
+                start = back
+                if known and known[0] <= back.isoformat():
+                    start = max(back, date.fromisoformat(known[1]))  # that day was not over yet
                 prices = self._kraken(coin, start) or self._coingecko(coin, start)
                 if not prices:
                     broken.append(coin)
                     continue
                 found.prices += [Price(coin, price, day) for day, price in sorted(prices.items())]
-                asked = min(since.isoformat(), known[0]) if known else since.isoformat()
+                asked = min(back.isoformat(), known[0]) if known else back.isoformat()
                 memory[coin] = [asked, max(prices).isoformat()]
         if broken and len(broken) == len(coins):
             raise Failed("Kraken and CoinGecko are not returning prices right now.")

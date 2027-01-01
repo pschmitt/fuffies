@@ -88,8 +88,11 @@ def ledger(today, months=26, seed=50):
          ("Assets:Coinhouse:Coins", "0.31 ETH {2100.00 EUR}"), (savings, eur(-1301)))
     book(bought, "Broker", "Shares", ("Assets:Broker:Depot", "3.5 DE0000000001 {88.00 EUR}"),
          ("Assets:Broker:Depot", "2 FUND {100.00 EUR}"), (savings, eur(-508)))
-    lines += [f"{today} price {what} {price} EUR" for what, price in
-              (("BTC", 61250), ("ETH", 1890.5), ("DE0000000001", 97.4))]
+    wave = random.Random(7)
+    for what, price in (("BTC", 61250), ("ETH", 1890.5), ("DE0000000001", 97.4)):
+        for ago in range(0, 500, 3):  # invented backwards from today
+            lines.append(f"{today - timedelta(ago)} price {what} {price:.2f} EUR")
+            price *= 1 + wave.uniform(-.032, .031)
     return "\n".join(lines) + "\n"
 
 

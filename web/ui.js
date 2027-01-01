@@ -1,7 +1,7 @@
 // What every screen uses: messages, sheets, fields and rows.
 import { icons } from './art.js';
 import { icon } from './icon.js';
-import { amountOf, asTyped, Away, cents, count, dayShort, euros, h, signed, SignedOut } from './lib.js';
+import { amountOf, asTyped, Away, cents, count, dayShort, euros, h, signed, SignedOut, trade } from './lib.js';
 import { afterwards } from './motion.js';
 
 /** Filled in by app.js: go(address, replace), door(failed), refresh(booking, many), route(), openBooking(id). */
@@ -99,11 +99,12 @@ export const KINDS = {
 
 export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
-  const what = b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
+  const title = b.traded?.name || b.payee;
+  const what = b.traded ? trade(b.traded) : b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
   const extra = b.counts && (b.counts.spent && !['expense', 'shared'].includes(b.kind) ? 'spent' : 'earned');
   const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
-    icon(b.payee, b.icon),
-    h('span', { class: 'who' }, b.payee),
+    icon(title, b.traded ? b.traded.icon : b.icon),
+    h('span', { class: 'who' }, title),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, extra && `, including ${cents(Math.abs(b.counts[extra]))} of ${extra === 'spent' ? 'costs' : 'income'}`, b.shared && ', shared', b.pending && ', pending'));
   node.says = JSON.stringify(b);

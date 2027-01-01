@@ -61,7 +61,7 @@ function search(c, q) {
     if (q.get('open') === '1' && !(['expense', 'income'].includes(b.kind) && parts.includes('Uncategorized'))) return false;
     if (category && !(category === 'SharedAccount' ? b.kind === 'shared' : parts.includes(category))) return false;
     const amount = Math.abs(b.amount).toFixed(2);
-    const hay = words.length ? `${b.payee} ${b.bankName || ''} ${b.note} ${amount} ${amount.replace('.', ',')}`.toLowerCase() : '';
+    const hay = words.length ? `${b.payee} ${b.bankName || ''} ${b.traded?.name || ''} ${b.note} ${amount} ${amount.replace('.', ',')}`.toLowerCase() : '';
     return words.every((word) => hay.includes(word) || means(word, b, parts, titles));
   });
   const offset = Number(q.get('offset') || 0); const limit = Number(q.get('limit') || 60);

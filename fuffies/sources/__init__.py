@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
-COINS, OWN = "coins", "own"  # coins were bought or sold; it moved between accounts of the user
+COINS, OWN = "coins", "own"  # coins were bought or sold, "coins BTC 0.01" if known; it moved between own accounts
 
 
 @dataclass(frozen=True)

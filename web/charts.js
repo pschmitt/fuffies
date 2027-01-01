@@ -1,5 +1,5 @@
 // Two charts, drawn as SVG in the width they get.
-import { compact, count, euros, h, monthName, monthShort, monthYear, s } from './lib.js';
+import { cents, compact, count, dayNear, euros, h, monthName, monthShort, monthYear, s, written } from './lib.js';
 
 export function steps(top) {
   const raw = top / 3;
@@ -101,3 +101,66 @@ export function wealthChart(width, series) {
   return h('figure', null, key([['Cash', 'var(--out)'], ['Invested', 'var(--kept)']]), box,
     table(count(series.length, 'month'), ['Month', 'Cash', 'Invested'], [...series].reverse().map((p) => [monthYear(p.month), euros(p.cash), euros(p.invested)])));
 }
+
+/** Round marks between two values, for a line that need not start at zero. */
+export function between(low, high, about = 3) {
+  const raw = (high - low) / about || high / 10 || 1; const size = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= raw * 0.999);
+  const out = []; const start = Math.ceil(low / step - 1e-9);
+  for (let n = start; n * step <= high + step * 1e-9; n += 1) out.push(n * step);
+  return { ticks: out, step };
+}
+
+const days = (iso) => Date.parse(`${iso}T12:00:00Z`) / 86400000;
+
+/** What one coin or share cost, day by day. `paid`: the average price it was bought at. */
+export function priceChart(width, prices, { paid, name }) {
+  const height = 210; const base = height - 24; const values = prices.map((p) => p[1]);
+  let low = Math.min(...values); let high = Math.max(...values); const own = high - low || high / 10;
+  // The purchase price belongs in, unless the line would become flat.
+  const near = paid > 0 && Math.max(high, paid) - Math.min(low, paid) <= own * 3;
+  if (near) { low = Math.min(low, paid); high = Math.max(high, paid); }
+  const air = (high - low || high / 10) * 0.06; low = Math.max(low - air, 0); high += air;
+  const { ticks, step } = between(low, high);
+  const digits = Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9) + (/^25/.test(String(step).replace(/[0.]/g, '')) ? 1 : 0)));
+  const mark = written({ style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const left = Math.max(...ticks.map((n) => mark(n).length)) * 7 + 10; const right = width - 6;
+  const first = days(prices[0][0]); const span = days(prices.at(-1)[0]) - first || 1;
+  const x = (day) => left + ((right - left) * (days(day) - first)) / span;
+  const y = (value) => base - ((value - low) / (high - low)) * (base - 10);
+  const line = prices.map(([day, value]) => `${x(day).toFixed(1)} ${y(value).toFixed(1)}`).join('L');
+  const box = h('div', { class: 'chart' }); const label = tip(box);
+  const cursor = s('line', { stroke: 'var(--ink)', 'stroke-width': 1.5, y1: 4, y2: base, visibility: 'hidden' });
+  const dot = s('circle', { r: 4.5, fill: 'var(--kept)', stroke: 'var(--sheet)', 'stroke-width': 2, visibility: 'hidden' });
+  const move = (event) => {
+    const area = event.currentTarget.getBoundingClientRect();
+    const day = first + ((event.clientX - area.left) / area.width) * span;
+    const [when, value] = prices.reduce((best, p) => (Math.abs(days(p[0]) - day) < Math.abs(days(best[0]) - day) ? p : best));
+    for (const name_ of ['x1', 'x2']) cursor.setAttribute(name_, x(when));
+    dot.setAttribute('cx', x(when)); dot.setAttribute('cy', y(value));
+    for (const node of [cursor, dot]) node.setAttribute('visibility', 'visible');
+    label.show((x(when) / width) * box.clientWidth, [h('b', null, priced(value)), h('div', null, dayNear(when))]);
+  };
+  const leave = () => { label.hide(); for (const node of [cursor, dot]) node.setAttribute('visibility', 'hidden'); };
+  const parts = Math.max(2, Math.min(4, Math.floor(width / 120))); const long = span > 300;
+  const dates = Array.from({ length: parts }, (_, n) => new Date((first + (span * n) / (parts - 1)) * 86400000).toISOString().slice(0, 10));
+  box.append(s('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Price of ${name} from ${dayNear(prices[0][0])}, ${priced(values[0])}, to ${dayNear(prices.at(-1)[0])}, ${priced(values.at(-1))}` },
+    ticks.map((value) => [
+      s('line', { class: 'grid', x1: left, x2: right, y1: y(value), y2: y(value) }),
+      s('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, mark(value)),
+    ]),
+    near && s('line', { class: 'paid', x1: left, x2: right, y1: y(paid), y2: y(paid) }),
+    s('g', { class: 'areas' },
+      s('path', { class: 'under', d: `M${line}L${right} ${base}L${left} ${base}Z` }),
+      s('path', { class: 'line', d: `M${line}` })),
+    [...new Set(dates)].map((day, n, all) => s('text', { x: x(day), y: height - 6, 'text-anchor': !n ? 'start' : n === all.length - 1 ? 'end' : 'middle' }, long ? monthYear(day) : dayNear(day))),
+    cursor, dot,
+    s('rect', { x: left, y: 0, width: right - left, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: leave })));
+  const months = [...new Map(prices.map(([day, value]) => [day.slice(0, 7), value]))].reverse();
+  return h('figure', null, near && key([['Price', 'var(--kept)', 'stroke'], ['Average purchase price', 'var(--quiet)', 'dashes']]), box,
+    table(`Price of ${name}`, ['Month', 'Last price'], months.map(([month, value]) => [monthYear(month), priced(value)])));
+}
+
+const few = written({ style: 'currency', currency: 'EUR', maximumSignificantDigits: 4 });
+/** €47,230.00, but €0.07312 for a coin worth cents. */
+export const priced = (value) => (Math.abs(value) < 1 ? few(value) : cents(value));

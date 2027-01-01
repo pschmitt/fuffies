@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import httpx
+
 from fuffies.sources.homeassistant import HomeAssistant, cash_row, event_row, row_of
 
 
@@ -80,3 +82,25 @@ def test_the_euros_at_a_coin_exchange():
     row = payment("fiat_deposit", 100.0)
     assert (row.note, row.became) == ("Deposit", "own")
     assert payment("buy", -50.0, status="pending") is None
+
+
+def test_a_purchase_says_which_coin(monkeypatch):
+    def entry(name, amount, worth, at, kind="buy"):
+        return {"id": name, "type": kind, "status": "completed", "amount": amount, "native_amount": worth,
+                "native_currency": "EUR", "description": "", "created_at": f"2026-01-05T09:{at}Z"}
+    unit = lambda u, state, rows: {"state": state, "attributes": {"unit_of_measurement": u, "transactions": rows}}  # noqa: E731
+    states = {
+        "sensor.eur": unit("EUR", "10", [entry("e1", -50.0, -50.0, "47:33"), entry("e2", -50.0, -50.0, "46:31"),
+                                         entry("e3", 20.0, 20.0, "50:00", "sell"), entry("e4", -50.0, -50.0, "59:00")]),
+        "sensor.btc": unit("BTC", "1", [entry("b1", 0.0012, 50.0, "46:31"),
+                                        entry("b2", -0.0005, -20.0, "50:02", "sell")]),
+        "sensor.eth": unit("ETH", "1", [entry("t1", 0.03, 48.7, "47:36", "staking_transfer"),
+                                        entry("t2", 0.0001, 0.1, "47:33", "staking_reward")]),
+    }
+    client = httpx.Client
+    monkeypatch.setattr("fuffies.sources.homeassistant.httpx.Client", lambda **kw: client(
+        **kw, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=states[r.url.path.rsplit("/")[-1]]))))
+    found = HomeAssistant({"url": "http://ha", "token": "x", "entities": "\n".join(states)}, {}).fetch(None)
+    rows = {r.ref: (r.note, r.became) for r in found.statements[0].rows}
+    assert rows == {"e1": ("Bought 0.03 ETH", "coins ETH 0.03"), "e2": ("Bought 0.0012 BTC", "coins BTC 0.0012"),
+                    "e3": ("Sold 0.0005 BTC", "coins BTC -0.0005"), "e4": ("Buy", "coins")}

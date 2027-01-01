@@ -63,6 +63,9 @@ def document(base, shared_category):
             "/months": path("Income and spending per month", month, query("count", "integer"),
                             query("category")),
             "/wealth": path("Cash and investments at the end of each month, from a first month on", month),
+            "/prices/{currency}": path(
+                "Prices of a coin or share by day, in euros",
+                {"name": "currency", "in": "path", "required": True, "schema": {"type": "string"}}),
             "/accounts": path("Accounts with balance and last booking"),
             "/accounts/{id}": path("Name an account and give it a logo", booking, method="put", body={
                 "name": {"type": "string", "description": "empty: as in the ledger"}, "logo": logo}),

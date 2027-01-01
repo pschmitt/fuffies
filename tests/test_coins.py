@@ -4,6 +4,7 @@ import base64
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
@@ -504,6 +505,26 @@ def test_prices_of_many_years():
     assert days == sorted(set(days)) and (days[0] - (TODAY - timedelta(days=1500))).days < 7
     weekly = [p for p in found.prices if p.price == D("70.70")]
     assert len(found.prices) - len(weekly) == 720 and 100 < len(weekly) < 120
+
+
+def test_prices_go_back_to_when_a_coin_was_first_held():
+    market, memory, since = Market(), {}, TODAY - timedelta(days=10)
+    first = {"BTC": (TODAY - timedelta(days=30)).isoformat(), "XMR": TODAY.isoformat()}
+
+    def fetch():
+        source = prices.Prices({"currencies": ["BTC", "XMR"], "first": first}, memory)
+        source.transport = httpx.MockTransport(market)
+        return [p.day for p in source.fetch(since).prices if p.currency == "BTC"]
+
+    assert min(fetch()) == TODAY - timedelta(days=30)
+    assert fetch() == [TODAY]  # the old ones are there
+
+
+def test_every_drawn_coin_has_its_picture():
+    folder = Path(__file__).parent.parent / "web" / "icons" / "coins"
+    assert {f.stem.upper() for f in folder.glob("*.svg")} == prices.DRAWN <= set(prices.COINS)
+    assert prices.coin_picture("Bitcoin") == prices.coin_picture("BTC") == "/s/-/icons/coins/btc.svg"
+    assert prices.coin_picture("Fernbank") is None
 
 
 def test_prices_when_a_market_is_down():

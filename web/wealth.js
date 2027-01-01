@@ -1,5 +1,5 @@
-import { wealthChart } from './charts.js';
-import { cents, count, dayFull, dayNear, euros, h, number, shift, signed, written } from './lib.js';
+import { priceChart, priced, wealthChart } from './charts.js';
+import { amount, call, cents, count, dayFull, dayNear, euros, h, shift, signed, written } from './lib.js';
 import { icon } from './icon.js';
 import { propertyPart } from './loans.js';
 import { app, big, draw, head, sheet } from './ui.js';
@@ -15,25 +15,39 @@ const DAY = 86400000;
 const since = (day) => Date.now() - new Date(day);
 const percent = written({ style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
-/** How many: "0.0507 BTC", "6.88 shares". An ISIN says nothing. */
-const amount = (x, exactly) => {
-  const unit = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x.currency) ? (x.units === 1 ? 'share' : 'shares') : x.currency;
-  return `${exactly ? number(x.units) : brief(x.units)} ${unit}`;
-};
-const brief = written({ maximumSignificantDigits: 3 });
 /** What it gained since it was bought, null if the price or the cost is not known. */
 const gained = (x) => (x.price === null || !x.cost ? null : x.value - x.cost);
 const tone = (value) => (Math.abs(value) < 0.005 ? 'quiet' : value > 0 ? 'plus' : 'alarm');
 
+const SPANS = [['3m', '3 months', 92], ['1y', '1 year', 366], ['all', 'All', Infinity]];
+/** The price over time. Its place is kept while it loads, so nothing jumps. */
+function priceHistory(x) {
+  const box = h('div', { class: 'prices' });
+  const show = (all, chosen) => {
+    const age = (day) => (new Date(all.at(-1)[0]) - new Date(day)) / DAY;
+    const spans = SPANS.filter(([, , days], n) => (!n || age(all[0][0]) > SPANS[n - 1][2]) && (age(all[0][0]) <= days || all.filter(([day]) => age(day) <= days).length > 4));
+    const span = spans.find(([id]) => id === chosen) || spans.at(-1);
+    const prices = all.filter(([day]) => age(day) <= span[2]); const change = prices.at(-1)[1] / prices[0][1] - 1;
+    const chart = h('div', { class: 'draw' });
+    box.replaceChildren(
+      spans.length < 2 ? '' : h('div', { class: 'chips' }, spans.map((one) => h('button', { class: 'chip', 'aria-pressed': String(one === span), onclick: () => { show(all, one[0]); box.querySelector('[aria-pressed=true]').focus(); } }, one[1]))),
+      h('p', { class: `change ${tone(change)}` }, percent(change), h('span', { class: 'quiet' }, ` since ${dayNear(prices[0][0])}`)), chart);
+    draw(chart, (width) => priceChart(width, prices, { name: x.name, paid: x.cost && x.units ? x.cost / x.units : 0 }));
+  };
+  call(`/prices/${encodeURIComponent(x.currency)}`).then(({ prices }) => (prices.length > 1 ? show(prices, '1y') : box.remove()), () => box.remove());
+  return box;
+}
+
 function openPosition(x) {
   const more = gained(x);
   const line = (name, value) => value && h('li', null, h('span', null, name), h('span', { class: 'sum' }, value));
-  sheet(x.name, h('ul', { class: 'accounts' },
+  sheet(x.name, priceHistory(x), h('ul', { class: 'accounts' },
     line('Value', cents(x.value)),
     more !== null && line('Gain since purchase', h('span', { class: tone(more) }, `${signed(more)} (${percent(more / x.cost)})`)),
     line('Amount', amount(x, true)),
-    x.price === null ? line('Current price', 'Unknown') : line(`Price${x.priceDay ? ` on ${dayNear(x.priceDay)}` : ''}`, cents(x.price)),
-    x.cost && line('Purchase price', cents(x.cost)),
+    x.price === null ? line('Current price', 'Unknown') : line(`Price${x.priceDay ? ` on ${dayNear(x.priceDay)}` : ''}`, priced(x.price)),
+    x.cost && x.units && line('Average purchase price', priced(x.cost / x.units)),
+    x.cost && line('Total paid', cents(x.cost)),
     line('Account', x.account.title)),
   h('a', { class: 'more', href: `/bookings?account=${encodeURIComponent(x.account.id)}` }, 'View transactions'));
 }

@@ -43,7 +43,7 @@ const device = () => [
     h('span', null, 'Save data on this device for offline use', copied() && h('span', { class: 'small quiet' }, ` Last saved ${copied().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`))),
 ];
 
-export async function openSettings(categories) {
+export async function openSettings(categories = () => call('/categories')) {
   let data; let me; let tokens; let names;
   try { [data, me, tokens, names] = await Promise.all([call('/settings'), call('/me'), call('/tokens'), categories()]); } catch (error) {
     if (!(error instanceof Away)) { problem(error); return; }

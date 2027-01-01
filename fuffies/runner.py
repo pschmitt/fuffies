@@ -91,6 +91,7 @@ class Runner:
             coins = {s["currency"] for s in self.feed.streams() if s["wallet"]}
             held = {c for positions in self.state.ledger.positions.values() for c in positions}
             config["currencies"] = sorted((coins | held) - {BASE})
+            config["first"] = self.state.ledger.since
         return config
 
     async def loop(self):

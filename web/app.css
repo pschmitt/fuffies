@@ -206,6 +206,8 @@ section > header { display: flex; flex-wrap: wrap; align-items: baseline; justif
 .key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .875rem; color: var(--quiet); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key i { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+.key i.stroke { height: 3px; }
+.key i.dashes { width: 16px; height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--c); }
 .key i.tick { width: 2px; height: 14px; border-radius: 0; background: var(--ink); }
 
 /* --- shared account: a different purse, a different colour --- */
@@ -280,6 +282,13 @@ details summary { cursor: pointer; font-weight: 600; min-height: var(--tap); dis
 .chart .hit { fill: transparent; cursor: pointer; }
 .chart .hit:hover, .chart .hit:focus-visible { fill: var(--ink); fill-opacity: .06; }
 .chart .hit:focus-visible { outline-offset: -3px; }
+.chart .line { fill: none; stroke: var(--kept); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .under { fill: var(--kept); fill-opacity: .1; }
+.chart .paid { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.prices { min-height: 300px; margin-bottom: 8px; }
+.prices .chips { margin-inline: 0; padding: 0; }
+.prices .change { font-weight: 650; margin: 10px 0 2px; }
+.prices .change .quiet { font-weight: 400; }
 .chart .now { fill: var(--ink); font-weight: 700; }
 .plain-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .plain-table th, .plain-table td { padding: 6px 0; text-align: right; font-weight: 400; border-top: 1px solid var(--line); }
@@ -344,6 +353,8 @@ main[aria-busy="true"]:empty::before { content: "Loading"; display: block; paddi
 .mark svg { width: 58%; height: 58%; }
 .mark.full { background: #fff; color: transparent; }
 .mark.full img { opacity: 1; }
+.mark.coin { border-radius: 50%; }
+.mark.coin.full { background: none; }
 .mark.large { width: 46px; height: 46px; border-radius: 12px; }
 .mark.big { width: 56px; height: 56px; border-radius: 14px; font-size: 1.125rem; }
 .mark.round { border-radius: 50%; }

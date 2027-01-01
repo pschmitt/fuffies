@@ -10,7 +10,7 @@ import pytest
 
 from fuffies.feed import Feed
 from fuffies.ledger import Ledger
-from fuffies.sources import Found, Row, Statement, Wallet
+from fuffies.sources import Found, Price, Row, Statement, Wallet
 from fuffies.store import Store
 from fuffies.views import Views
 
@@ -527,3 +527,34 @@ option "operating_currency" "EUR"
                 Row(day(4), Decimal(-40), "Somebody else")], account="Assets:Fernbank:Old")
     live = feed.overlay(ledger, TODAY).live.bookings
     assert sorted((int(b.amount), b.kind) for b in live) == [(-40, "expense"), (20, "transfer"), (30, "transfer")]
+
+
+def test_prices_of_what_was_bought(feed, tmp_path):
+    def trade(when, *postings):
+        return f'{when} * "Broker" "x"\n' + "".join(f"  {p}\n" for p in postings)
+    ledger_of(tmp_path, [])
+    path = tmp_path / "main.beancount"
+    path.write_text(path.read_text() + "2024-01-01 open Assets:Broker:Depot\n2024-01-01 open Assets:Wallet:Coins\n"
+                    + trade("2026-01-05", "Assets:Broker:Depot  2 ABC {10.00 EUR}", f"{ACCOUNT}  -20 EUR")
+                    + trade("2026-02-05", "Assets:Broker:Depot  1 ABC {12.00 EUR}", f"{ACCOUNT}  -12 EUR")
+                    + trade("2026-02-06", "Assets:Broker:Depot  0.001 ABC {20.00 EUR}", f"{ACCOUNT}  -0.02 EUR")
+                    + trade("2026-02-07", "Assets:Broker:Depot  -1 ABC {12.00 EUR}",
+                            "Assets:Wallet:Coins  1 ABC {12.00 EUR}")
+                    + "2026-02-05 price ABC 12.50 EUR\n")
+    ledger = Ledger(path)
+    assert ledger.since["ABC"] == "2026-01-05"
+    views = Views(ledger, feed.store.decided(), feed.overlay(ledger, TODAY).live, TODAY)
+    assert views.prices("ABC")["prices"] == [["2026-01-05", 10.0], ["2026-02-05", 12.5]]
+    feed.take(1, Found(prices=[Price("ABC", Decimal("13"), date(2026, 3, 1))]))
+    views = Views(ledger, feed.store.decided(), feed.overlay(ledger, TODAY).live, TODAY)
+    assert views.prices("ABC")["prices"][-1] == ["2026-03-01", 13.0]
+    assert views.prices("nothing")["prices"] == []
+
+
+def test_a_live_purchase_of_a_coin_is_shown_by_its_name(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [])
+    take(feed, [Row(day(3), Decimal(-50), note="Bought 0.0012 BTC", became="coins BTC 0.0012")])
+    views = Views(ledger, feed.store.decided(), feed.overlay(ledger, TODAY).live, TODAY)
+    found, = views.search(text="bitcoin", kind="invest")["bookings"]
+    assert found["traded"] == {"currency": "BTC", "name": "Bitcoin", "units": 0.0012,
+                               "icon": "/s/-/icons/coins/btc.svg"}

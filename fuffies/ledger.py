@@ -214,6 +214,8 @@ class Ledger:
             numbers.append(Decimal(number))
         self.first, self.last, self.bookings = {}, {}, []
         self.moves = defaultdict(list)  # account -> [(booking, euros)]
+        self.bought = defaultdict(list)  # coin or share -> [(day, price of one)], from what was paid
+        self.since = {}  # coin or share -> day it was first held
         self.positions = defaultdict(lambda: defaultdict(Position))
         seen = Counter()
         for order, row in enumerate(raw["transactions"]):  # the reader prints them by date
@@ -222,17 +224,25 @@ class Ledger:
             if seen[booking.id] > 1:
                 booking.id += f"-{seen[booking.id]}"
             self.bookings.append(booking)
-            cash = defaultdict(Decimal)
+            cash, units, paid = defaultdict(Decimal), defaultdict(Decimal), defaultdict(Decimal)
             for p in postings:
                 if p.account.startswith(("Assets:", "Liabilities:")):
                     if p.currency == BASE:
                         cash[p.account] += p.number
+                    else:
+                        units[p.currency] += p.number
+                        paid[p.currency] += p.value or ZERO
                     self.positions[p.account][p.currency].add(row[0][:7], p.number, p.value or ZERO)
                     self.first.setdefault(p.account, row[0])
                     self.last[p.account] = row[0]
             for account, number in cash.items():
                 if number:
                     self.moves[account].append((booking, number))
+            for currency, count in units.items():
+                self.since.setdefault(currency, row[0])
+                # Nothing is left of a move between own accounts, and cents for a crumb say little about the price.
+                if count > 0 and paid[currency] >= 1 and booking.kind != "opening":
+                    self.bought[currency].append((row[0], paid[currency] / count))
         self.accounts = sorted(self.positions)
         self.holding_accounts = {a for a, held in self.positions.items() if set(held) - {BASE}}
         self.by_id = {b.id: b for b in self.bookings}

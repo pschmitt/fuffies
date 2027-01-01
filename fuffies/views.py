@@ -294,6 +294,13 @@ class Views:
             return known[index - 1][::-1]
         return price, day
 
+    def prices(self, currency):
+        """Every price there is of a coin or share, by day. What was paid fills the days without one."""
+        days = dict(self.ledger.bought.get(currency, ()))
+        days.update(zip(*self.ledger.prices.get(currency, ((), ())), strict=True))
+        days.update(self.live.prices.get(currency, ()))
+        return {"currency": currency, "prices": [[day, float(f"{days[day]:.6g}")] for day in sorted(days)]}
+
     def holdings(self, account, month=None):
         out, live = [], self.units(account, month)
         for currency, units, cost, price, day, _ in self.ledger.holdings(account, month):
@@ -468,6 +475,15 @@ class Views:
         spent = total(s.amount for s in b.splits if s.kind != "income") - (b.amount if b.kind == "shared" else ZERO)
         return {SPENT: spent, EARNED: total(s.amount for s in b.splits if s.kind == "income")}
 
+    def traded(self, b):
+        """The one coin or share a booking bought or sold."""
+        if b.kind != "invest" or len(b.units) != 1:
+            return None
+        (currency, units), = b.units.items()
+        name = self.name_held(currency)
+        return {"currency": currency, "name": name, "units": float(units),
+                "icon": self.book.account_icon(currency, name)}
+
     def as_json(self, b):
         category, counts = self.main_category(b), self.counts(b)
         # Only said where it is more than one thing: interest minus its tax, shares and their fee.
@@ -480,6 +496,7 @@ class Views:
             "category": category, "categoryName": self.category_name(category) if category else None,
             "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()},
+            **({"traded": traded} if (traded := self.traded(b)) else {}),
             **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
 
     def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,
@@ -505,7 +522,8 @@ class Views:
             if words:
                 amount = f"{abs(b.amount):.2f}"
                 known = who["name"] if who else ""
-                hay = f"{b.payee} {known} {b.note} {amount} {amount.replace('.', ',')}".lower()
+                traded = " ".join(map(self.name_held, b.units)) if b.kind == "invest" else ""
+                hay = f"{b.payee} {known} {traded} {b.note} {amount} {amount.replace('.', ',')}".lower()
                 if not all(word in hay or self.means(word, b) for word in words):
                     continue
             yield b

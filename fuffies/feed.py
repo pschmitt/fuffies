@@ -629,8 +629,9 @@ class Feed:
                     if row.became in position and a not in ledger.closed]
             if len(held) == 1 and is_shared(held[0]) == shared:
                 effect[held[0]] = -row.amount
+            _, coin, units = [*row.became.split(" "), "", ""][:3]
             return Booking(kind="invest", amount=row.amount, shared=shared, accounts=[account, *held[:1]],
-                           effect=effect, **common)
+                           effect=effect, units={coin: Decimal(units)} if units else {}, **common)
         if row.became == OWN or payee_key(row.payee) in own:
             return Booking(kind="unmatched", own=True, amount=row.amount, shared=shared, accounts=[account],
                            effect=effect, **common)

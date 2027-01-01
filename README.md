@@ -99,4 +99,5 @@ python -m uvicorn --factory fuffies.app:create_app # http://127.0.0.1:8000
 
 [GPL-3.0-or-later](LICENSE). `fuffies/reader.py` is a separate program under
 GPL-2.0-or-later, because Beancount is GPL-2.0-only. The font Archivo is under
-the [SIL Open Font License](web/fonts/archivo-LICENSE.txt).
+the [SIL Open Font License](web/fonts/archivo-LICENSE.txt). The pictures of coins are
+from [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) (CC0).

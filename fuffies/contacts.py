@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from .patterns import payee_key
 from .pay import clean_iban
+from .sources.prices import coin_picture
 
 KINDS = ("company", "person", "own")
 NO_LOGO = "none"
@@ -99,7 +100,10 @@ class Book:
 
     def account_icon(self, account, bank):
         decided, address = self._given(self.accounts.get(account))
-        if decided or not self.logos:
+        if decided:
             return address
+        drawn = coin_picture(bank)
+        if drawn or not self.logos:
+            return drawn
         domain = self.logos.known(bank)
         return self.logos.url(domain) if domain else None

@@ -2,7 +2,7 @@ import { emblem, icons } from './art.js';
 import { monthsChart } from './charts.js';
 import {
   Away, BASE, here, inside, SignedOut,
-  asset, call, cents, count, dayFull, dayName, h, load, local, monthName, signed,
+  asset, call, cents, count, dayFull, dayName, h, load, local, monthName, signed, trade,
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
 import { find } from './find.js';
@@ -346,21 +346,23 @@ const openBooking = once(async (id) => {
       save({ category: c.id, always: all }, { category: b.changed ? b.category : null, always: all || b.changed === 'rule' });
     },
   }, glyph(emblem(c.id)), c.name);
-  const dialog = sheet(b.payee,
+  const thing = b.traded;
+  const dialog = sheet(thing?.name || b.payee,
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
-    h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), b.note !== b.payee && b.note),
+    h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), thing ? trade(thing, true) : b.note !== b.payee && b.note),
     b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
     b.own && h('p', { class: 'small quiet' }, 'A transfer between your accounts. The other account hasn’t listed it yet.'),
     h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
     h('p', { class: 'sheet-links' },
-      b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Create contact'),
-      b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
+      thing && h('a', { class: 'more', href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, onclick: () => dialog.close() }, `All ${thing.name} trades`),
+      !thing && b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Create contact'),
+      !thing && b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
         `${count(b.sameYear, 'transaction')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)),
     editable && h('div', null,
       b.samePayee > 1 && h('label', { class: 'switch' }, always, `Use for all ${b.samePayee} transactions with this name, and for new ones`),
       b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))],
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
-  dialog.querySelector('.sheet-top').prepend(icon(b.payee, b.icon, 'big'));
+  dialog.querySelector('.sheet-top').prepend(icon(thing?.name || b.payee, thing ? thing.icon : b.icon, 'big'));
 });
 
 /** After a change: the list keeps its place, any other screen loads again. */

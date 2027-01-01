@@ -6,6 +6,7 @@ is a wallet.
 """
 
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -62,6 +63,30 @@ def cash_row(entry):
                ref=joined(entry.get("id")), became=BOUGHT if trade else OWN if moved else "")
 
 
+def name_coins(payments, coins):
+    """An exchange calls a purchase only "Buy" in its euro wallet. The coins came to another one at the same moment."""
+    def when(entry):
+        return datetime.fromisoformat(str(entry["created_at"])).timestamp()
+
+    pairs = []
+    for n, entry in enumerate(payments):
+        paid = Decimal(str(entry.get("amount") or 0))
+        if not re.search("buy|sell|trade", str(entry.get("type") or "")) or not paid:
+            continue
+        for m, (coin, other) in enumerate(coins):
+            units, worth = Decimal(str(other.get("amount") or 0)), abs(Decimal(str(other.get("native_amount") or 0)))
+            apart = abs(when(entry) - when(other))
+            # The fee is the difference between what was paid and what the coins are worth.
+            if apart <= 30 and units * paid < 0 and abs(paid) * Decimal(".8") <= worth <= abs(paid) * Decimal("1.2"):
+                pairs.append((apart, n, m, coin, units))
+    out, used = {}, set()
+    for _, n, m, coin, units in sorted(pairs):
+        if n not in out and m not in used:
+            out[n] = (coin, units)
+            used.add(m)
+    return out
+
+
 def coin_row(entry):
     """A payment of a wallet in coins, or None if it does not count (yet)."""
     if entry.get("type") in ("pending", "pool", "failed") or (entry.get("status") or "completed") != "completed":
@@ -89,7 +114,7 @@ class HomeAssistant(Source):
     )
 
     def fetch(self, since, answer=None):
-        found, notes, missing = Found(), [], []
+        found, notes, missing, states = Found(), [], [], []
         with httpx.Client(base_url=self.config["url"].rstrip("/"), timeout=30,
                           headers={"Authorization": f"Bearer {self.config['token']}"}) as client:
             for line in filter(str.strip, self.config["entities"].splitlines()):
@@ -104,7 +129,11 @@ class HomeAssistant(Source):
                     missing.append(f"{entity} does not exist.")
                     continue
                 answer.raise_for_status()
-                state = answer.json()
+                states.append((entity, account, answer.json()))
+            coins = [(unit, e) for _, _, state in states
+                     if (unit := (state.get("attributes") or {}).get("unit_of_measurement")) in COINS
+                     for e in state["attributes"].get("transactions") or [] if e.get("created_at")]
+            for entity, account, state in states:
                 if (state.get("attributes") or {}).get("unit_of_measurement") in COINS:
                     wallet = self.wallet(entity, state, notes, missing)
                     if wallet:
@@ -116,7 +145,7 @@ class HomeAssistant(Source):
                     if price:
                         found.prices.append(price)
                     continue
-                statement = self.statement(entity, state, notes, missing)
+                statement = self.statement(entity, state, notes, missing, coins)
                 if statement:
                     statement.account = account
                     found.statements.append(statement)
@@ -155,7 +184,7 @@ class HomeAssistant(Source):
             return None
         return Price(joined(attributes["isin"]), price, date.today())
 
-    def statement(self, entity, state, notes, missing):
+    def statement(self, entity, state, notes, missing, coins=()):
         attributes = state.get("attributes", {})
         name = attributes.get("friendly_name") or entity
         try:
@@ -167,8 +196,12 @@ class HomeAssistant(Source):
         try:
             first = listed[0] if listed else {}
             read = event_row if "event_type" in first else cash_row if "created_at" in first else row_of
-            rows = [r for r in map(read, listed or [])
-                    if r and r.amount and r.day <= date.today()]
+            rows = list(map(read, listed or []))
+            for n, (coin, units) in (name_coins(listed or [], coins) if read is cash_row else {}).items():
+                if rows[n]:
+                    rows[n] = replace(rows[n], became=f"{BOUGHT} {coin} {units.normalize():f}",
+                                      note=f"{'Bought' if units > 0 else 'Sold'} {abs(units).normalize():f} {coin}")
+            rows = [r for r in rows if r and r.amount and r.day <= date.today()]
         except (ValueError, KeyError, TypeError, InvalidOperation):
             notes.append(f"{name} has a transaction without a date or amount.")
             return None

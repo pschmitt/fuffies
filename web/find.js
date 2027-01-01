@@ -74,7 +74,7 @@ export function find() {
     try {
       const data = await call(`/bookings?q=${encodeURIComponent(typed)}&limit=6`, { signal: control.signal });
       if (input.value.trim() !== typed) return;
-      bookings = data.bookings.map((b) => ({ name: b.payee, kind: `${dayShort(b.date)}, ${b.kind === 'transfer' ? KINDS.transfer.toLowerCase() : signed(b.amount)}`, mark: () => icon(b.payee, b.icon), run: show(b.id) }));
+      bookings = data.bookings.map((b) => ({ name: b.traded?.name || b.payee, kind: `${dayShort(b.date)}, ${b.kind === 'transfer' ? KINDS.transfer.toLowerCase() : signed(b.amount)}`, mark: () => icon(b.payee, b.icon), run: show(b.id) }));
       paint();
     } catch (error) { if (error.name !== 'AbortError' && !(error instanceof Away)) problem(error); }
   };

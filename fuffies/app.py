@@ -857,6 +857,7 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/months", cached(
             lambda r, v: v.months(number(r, "count", 12, 1, 240), month_of(r), r.query_params.get("category")))),
         Route(f"{api}/wealth", cached(lambda r, v: v.wealth(month_of(r)))),
+        Route(f"{api}/prices/{{currency}}", cached(lambda r, v: v.prices(r.path_params["currency"]))),
         Route(f"{api}/accounts", cached(lambda r, v: v.accounts())),
         Route(f"{api}/accounts/{{id}}", change_account, methods=["PUT"]),
         Route(f"{api}/accounts/{{id}}/picture", account_picture, methods=["PUT", "DELETE"]),

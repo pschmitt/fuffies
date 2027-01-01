@@ -51,6 +51,15 @@ export const signed = (value) => plus.format(value);
 export const compact = alike(short);
 export const count = (n, one, many = `${one}s`) => `${counted(n)} ${n === 1 ? one : many}`;
 
+const brief = written({ maximumSignificantDigits: 3 });
+/** How many: "0.0507 BTC", "6.88 shares". An ISIN says nothing. */
+export const amount = (x, exactly) => {
+  const unit = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x.currency) ? (x.units === 1 ? 'share' : 'shares') : x.currency;
+  return `${exactly ? number(x.units) : brief(x.units)} ${unit}`;
+};
+/** "Bought 0.0104 BTC" */
+export const trade = (x, exactly) => `${x.units > 0 ? 'Bought' : 'Sold'} ${amount({ ...x, units: Math.abs(x.units) }, exactly)}`;
+
 // 1.234,56 and 1,234.56, and a single separator before three digits means thousands.
 const GROUPED = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,](\d{1,2}))?$/;
 const PLAIN = /^\d*(?:[.,](\d{0,2}))?$/;
