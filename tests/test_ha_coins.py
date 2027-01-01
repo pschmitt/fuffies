@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from fuffies.sources.homeassistant import HomeAssistant, row_of
+from fuffies.sources.homeassistant import HomeAssistant, event_row, row_of
 
 
 def at(day, hour=12):
@@ -56,3 +56,16 @@ def test_the_price_of_a_share():
     assert (found.currency, found.price, missing) == ("DE0000000001", Decimal("40.62"), [])
     for wrong in ({"price": None}, {"price": "0"}, {"price": "nan"}, {"price": "9", "unit_of_measurement": "USD"}, {}):
         assert price(**wrong) == (None, ["Harbour Works has no price in euros."])
+
+
+def test_the_timeline_of_a_broker():
+    def event(kind, amount, title="Shares Inc", **more):
+        return event_row({"id": "e1", "timestamp": at(3) * 1000, "title": title, "subtitle": None, "event_type": kind,
+                          "amount": amount, "currency": "EUR", "isin": None, **more})
+    row = event("CARD_TRANSACTION", -8.33, "Cafe")
+    assert (row.day.isoformat(), row.amount, row.payee, row.ref) == ("2026-11-03", Decimal("-8.33"), "Cafe", "e1")
+    assert event("BANK_TRANSACTION_INCOMING", 5, "Ida Example", subtitle="Done").note == ""
+    share = {"isin": "XX0000000001", "subtitle": "Savings plan"}
+    assert event("TRADING_SAVINGSPLAN_EXECUTED", -20, **share).isin == "XX0000000001"
+    assert event("SSP_CORPORATE_ACTION_CASH", 1, **share).isin == ""
+    assert event("SAVEBACK_AGGREGATE", -12, **share) is None

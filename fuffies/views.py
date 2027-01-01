@@ -50,6 +50,7 @@ class Live:
     prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
     openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
     ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
+    unlisted: dict = field(default_factory=dict)  # account -> euros its bank has beyond all bookings
     settled: set = field(default_factory=set)  # ledger bookings a live one shows with both sides
     names: dict = field(default_factory=dict)  # booking -> payee, where the bank only names PayPal or the like
 
@@ -319,6 +320,8 @@ class Views:
         extra = total(n for m, n in self.provisional.get(account, ()) if month is None or m <= month)
         if account not in self.ledger.positions:
             return self.live.openings.get(account, ZERO) + extra
+        if month is None or month >= self.month:
+            extra += self.live.unlisted.get(account, ZERO)
         return total(h[5] for h in self.holdings(account, month)) + extra
 
     def wealth(self, first=None, until=None):
@@ -368,6 +371,7 @@ class Views:
                 "invested": self.invested(account), "holdings": held(rows),
                 "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
                 "pending": euro(total(n for _, n in self.provisional.get(account, ()))),
+                "unlisted": euro(self.live.unlisted.get(account, ZERO)),
                 "first": self.first[account], "last": self.last[account]})
         for w in self.live.wallets:
             price, day = self.price(w["currency"])
@@ -376,7 +380,7 @@ class Views:
                 **self.look(w["id"], w["name"], w["currency"]), "id": w["id"], "bank": w["name"], "name": w["name"],
                 "shared": False, "atCost": False, "invested": True,
                 "holdings": held([(w["currency"], units, None, price, day, value)]), "balance": euro(value),
-                "closed": False, "pending": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
+                "closed": False, "pending": 0, "unlisted": 0, "first": w["days"][0][0], "last": w["days"][-1][0]})
         return out
 
     def name_held(self, currency):

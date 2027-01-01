@@ -70,7 +70,7 @@ export function wealthView(accounts, series, range, loans) {
     icon(a.title, a.icon), h('span', { class: 'who' }, a.title), h('span', { class: 'sum' }, cents(a.balance)),
     note(a) && h('span', { class: 'small quiet' }, note(a))))));
   // Only what is out of the ordinary: a balance of today needs no second line.
-  const note = (a) => [a.pending && `${signed(a.pending)} pending`, !a.holdings.length && since(a.last) > 45 * DAY && `Last transaction ${dayNear(a.last)}`].filter(Boolean).join(', ');
+  const note = (a) => [a.pending && `${signed(a.pending)} pending`, a.unlisted && `${signed(a.unlisted)} not listed by the bank yet`, !a.holdings.length && since(a.last) > 45 * DAY && `Last transaction ${dayNear(a.last)}`].filter(Boolean).join(', ');
   const group = (title, items, body, apart) => items.length > 0 && h('section', null, head(title, h('strong', null, euros(sum(items)))),
     apart && h('p', { class: 'small quiet apart' }, 'Not included in the net worth above'), body(items));
   const invested = own.filter((a) => a.invested);

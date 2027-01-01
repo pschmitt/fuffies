@@ -29,6 +29,7 @@ class Row:
     ref: str = ""  # the bank's own id, only if it stays the same in every fetch
     iban: str = ""  # of the other side
     pending: bool = False  # the bank has not booked it for good
+    isin: str = ""  # the share that was bought or sold with it
 
 
 @dataclass

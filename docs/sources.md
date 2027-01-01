@@ -133,12 +133,17 @@ after half an hour.
 }
 ```
 
+## When the balance is ahead
+
+Some banks change the balance before they list the transaction. Fuffies then shows
+the bank's balance and says how much of it is not listed yet. Money between your own
+accounts does not count as income while the other side is missing.
+
 ## BoursoBank and LCL
 
 [Woob](https://woob.tech) uses the websites of French banks like a customer does.
 Fuffies can start it once a day to read checking, savings and deposit accounts at
-**BoursoBank** and **LCL**. BoursoBank is in use with a real account; LCL has only been tested
-with an invented one so far. If Enable Banking reaches your bank, prefer that: it is an official
+**BoursoBank** and **LCL**. Both are in use with real accounts. If Enable Banking reaches your bank, prefer that: it is an official
 interface, while a website can change any day.
 
 Woob is a program of its own (LGPL) and not part of Fuffies. The NixOS module adds
@@ -235,7 +240,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 |---|---|
 | `fints` | all accounts of one online banking login at a German bank |
 | `enablebanking` | accounts at banks in Europe, with your consent given at the bank |
-| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS and Enable Banking components, coin wallets (a sensor with a coin as its unit), and share prices (a sensor in euros with the attributes `isin` and `price`) |
+| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS, Enable Banking and Trade Republic components, coin wallets (a sensor with a coin as its unit), and share prices (a sensor in euros with the attributes `isin` and `price`) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |

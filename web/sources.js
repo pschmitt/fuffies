@@ -183,7 +183,7 @@ function streams(source, accounts, again) {
     h('span', { class: 'who' }, stream.name),
     h('span', { class: 'sum' }, !stream.wallet && stream.balance !== null && (stream.currency === 'EUR' ? cents(stream.balance) : `${number(stream.balance)} ${stream.currency}`)),
     h('span', { class: 'small quiet full' }, verdict(stream), stream.balanceDay && ` Balance as of ${(stream.balanceDay.slice(0, 4) === String(new Date().getFullYear()) ? dayShort : dayFull)(stream.balanceDay)}.`),
-    !!stream.difference && h('span', { class: 'small warn full' }, `The bank’s balance is ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'higher' : 'lower'} than the total of your transactions.`),
+    !!stream.difference && h('span', { class: 'small warn full' }, `The bank’s balance is ${cents(Math.abs(stream.difference))} ${stream.difference > 0 ? 'higher' : 'lower'} than the total of your transactions. Banks often update the balance first and list the transaction later.`),
     place(source, stream, accounts, again));
   const list = (some) => h('ul', { class: 'accounts' }, some.map(line));
   const all = [...source.streams].sort((a, b) => (b.last || '').localeCompare(a.last || ''));

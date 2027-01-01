@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS streams (
 CREATE TABLE IF NOT EXISTS rows (
   id TEXT PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, amount TEXT NOT NULL,
   payee TEXT NOT NULL, note TEXT NOT NULL, ref TEXT NOT NULL, iban TEXT NOT NULL, pending INTEGER NOT NULL,
-  gone INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0);
+  gone INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, isin TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS rows_of ON rows (source, key);
 CREATE TABLE IF NOT EXISTS links (booking TEXT PRIMARY KEY, live TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, price TEXT NOT NULL,
@@ -57,6 +57,7 @@ class Stored:
     pending: bool
     gone: bool = False
     shown: bool = False
+    isin: str = ""
 
     @property
     def item(self):
@@ -99,6 +100,8 @@ class Feed:
                 store.db.execute("ALTER TABLE sources ADD COLUMN good REAL")
                 store.db.execute("ALTER TABLE sources ADD COLUMN missing TEXT NOT NULL DEFAULT ''")
                 store.db.execute("UPDATE sources SET good = ran WHERE state = 'ok'")
+            if "isin" not in [column[1] for column in store.db.execute("PRAGMA table_info(rows)")]:
+                store.db.execute("ALTER TABLE rows ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
 
     def _read(self, sql, *args):
         return self.store._read(sql, *args)
@@ -170,9 +173,10 @@ class Feed:
         return {(source, key): day for source, key, day in found}
 
     def rows(self, source, key):
-        rows = self._read("SELECT id, day, amount, payee, note, ref, iban, pending, gone, shown FROM rows "
-                          "WHERE source = ? AND key = ? ORDER BY day, id", source, key)
-        return [Stored(r[0], date.fromisoformat(r[1]), Decimal(r[2]), *r[3:7], *map(bool, r[7:])) for r in rows]
+        rows = self._read("SELECT id, day, amount, payee, note, ref, iban, pending, gone, shown, isin "
+                          "FROM rows WHERE source = ? AND key = ? ORDER BY day, id", source, key)
+        return [Stored(r[0], date.fromisoformat(r[1]), Decimal(r[2]), *r[3:7], *map(bool, r[7:10]), r[10])
+                for r in rows]
 
     # --- taking in ---------------------------------------------------------
 
@@ -241,11 +245,12 @@ class Feed:
                         break
                 used.add(name)
             self._write(
-                "INSERT INTO rows (id, source, key, day, amount, payee, note, ref, iban, pending) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET day = excluded.day, "
+                "INSERT INTO rows (id, source, key, day, amount, payee, note, ref, iban, pending, isin) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET day = excluded.day, "
                 "payee = excluded.payee, note = excluded.note, ref = excluded.ref, iban = excluded.iban, "
-                "pending = excluded.pending, gone = 0",
-                name, source, key, r.day.isoformat(), str(r.amount), r.payee, r.note, r.ref, r.iban, int(r.pending))
+                "pending = excluded.pending, isin = excluded.isin, gone = 0",
+                name, source, key, r.day.isoformat(), str(r.amount), r.payee, r.note, r.ref, r.iban, int(r.pending),
+                r.isin)
         if since is None:
             return
         # A complete list without a booking we knew: it is gone. Its first day may be cut off.
@@ -265,7 +270,7 @@ class Feed:
         kinds = {s["id"]: s["kind"] for s in self.sources()}
         streams = self.streams()
         links = dict(self._read("SELECT booking, live FROM links"))
-        reports, fresh, wallets, openings, ibans = {}, [], [], {}, {}
+        reports, fresh, wallets, openings, ibans, unlisted = {}, [], [], {}, {}, {}
         accounts, coins = defaultdict(list), defaultdict(lambda: defaultdict(list))
         for s in streams:
             if s["wallet"]:
@@ -281,6 +286,8 @@ class Feed:
             fresh += [(account, row) for row in shown]
             if account not in ledger.positions:
                 openings[account] = self._opening(group, shown)
+            elif account not in ledger.closed:
+                unlisted[account] = self._unlisted(ledger, account, group, shown, kinds)
         known = {s["key"]: s["account"] for s in streams if s["account"] and not s["wallet"]}
         settled = self._settled(ledger, fresh, known, ibans)
         through, was = {}, dict(links)
@@ -298,7 +305,8 @@ class Feed:
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
         live = Live(bookings=bookings, was=was, names=through, wallets=wallets, prices=latest, openings=openings,
-                    ibans=ibans, coins=coins, settled={b.id for b in settled.values()})
+                    ibans=ibans, coins=coins, unlisted={a: n for a, n in unlisted.items() if n},
+                    settled={b.id for b in settled.values()})
         return Overlay(live, reports)
 
     def _remember(self, names):
@@ -324,6 +332,28 @@ class Feed:
             return ZERO
         return s["balance"] - sum((r.amount for r in shown if not r.pending
                                    and (s["balance_day"] is None or r.day <= s["balance_day"])), ZERO)
+
+    def _unlisted(self, ledger, account, group, shown, kinds):
+        """What a connected bank's balance has beyond all bookings: some banks change it before they list the booking.
+
+        Only if the bank was asked after the ledger was last brought up to date, else its balance is the old one.
+        """
+        last = max((b.day for b, _ in ledger.moves.get(account, ())), default=date.min)
+        told = []
+        for s in group:
+            if s["balance"] is None or kinds.get(s["source"]) in DOCUMENTS:
+                continue
+            newest = max((r.day for r in self.rows(s["source"], s["key"]) if not r.gone), default=None)
+            if newest and newest + timedelta(days=NEAR) >= last:
+                told.append((s["balance_day"] or date.fromtimestamp(s["seen"]), s["seen"], s))
+        if not told:
+            return ZERO
+        s = max(told, key=lambda t: t[:2])[2]
+        end = s["balance_day"] or date.max
+        booked = sum((r.amount for r in shown if not r.pending and r.day <= end), ZERO)
+        gap = s["balance"] - booked - sum((n for b, n in ledger.moves.get(account, ()) if b.day <= end), ZERO)
+        waiting = sum((r.amount for r in shown if r.pending), ZERO)
+        return ZERO if gap == waiting else gap  # that bank counts pending ones already
 
     def _account(self, ledger, account, group, links, reports, ibans):
         """Rows of one account that no better list has."""
@@ -411,7 +441,7 @@ class Feed:
 
     def _bookings(self, ledger, fresh, known, settled):
         """Rows as bookings; two sides of one transfer become one."""
-        usual = habits(ledger)
+        usual, own = habits(ledger), own_names(ledger)
         out, used = [], set()
         for account, row in fresh:
             if id(row) in used:
@@ -438,7 +468,7 @@ class Feed:
             used.add(id(row))
             if twin is not None:
                 used.add(id(twin))
-            out.append(self._booking(account, row, other, twin, usual, ledger))
+            out.append(self._booking(account, row, other, twin, usual, own, ledger))
         return out
 
     def _through(self, ledger, account, group, bookings, links):
@@ -520,7 +550,7 @@ class Feed:
                        was=" ".join(filter(None, (first.id, first.was))))
 
     @staticmethod
-    def _booking(account, row, other, twin, usual, ledger):
+    def _booking(account, row, other, twin, usual, own, ledger):
         shared, order = is_shared(account), 10**9
         common = {"id": row.id, "day": row.day, "payee": row.payee, "note": row.note, "order": order, "pending": True,
                   "iban": row.iban}
@@ -531,6 +561,15 @@ class Feed:
                 own = row.amount if not shared else -row.amount
                 return Booking(kind="shared", amount=own, shared=False, accounts=sides, effect=effect, **common)
             return Booking(kind="transfer", amount=abs(row.amount), shared=shared, accounts=sides, effect=effect,
+                           **common)
+        if row.isin:  # the cash became a share, or the other way round: no spending and no income
+            held = [a for a, position in ledger.positions.items() if row.isin in position and a not in ledger.closed]
+            if len(held) == 1 and is_shared(held[0]) == shared:
+                effect[held[0]] = -row.amount
+            return Booking(kind="invest", amount=row.amount, shared=shared, accounts=[account, *held[:1]],
+                           effect=effect, **common)
+        if payee_key(row.payee) in own:
+            return Booking(kind="unmatched", amount=row.amount, shared=shared, accounts=[account], effect=effect,
                            **common)
         kind = "income" if row.amount > 0 else "expense"
         category = usual.get((kind, shared, payee_key(row.payee)), UNCATEGORISED)
@@ -548,6 +587,16 @@ def habits(ledger):
             if len(seen) < 5:
                 seen.append(b.splits[0].category)
     return {k: names[0] for k, names in lately.items() if len(set(names)) == 1 and names[0] != UNCATEGORISED}
+
+
+def own_names(ledger):
+    """Payees that are the user: what they pay or get is nearly always a transfer between two known accounts."""
+    lately = defaultdict(list)
+    for b in reversed(ledger.bookings):
+        key = payee_key(b.payee)
+        if key and len(lately[key]) < 10:
+            lately[key].append(b.kind in ("transfer", "shared"))
+    return {key for key, moved in lately.items() if len(moved) > 2 and sum(moved) >= .8 * len(moved)}
 
 
 def suggest(ledger, rows, sure=False):

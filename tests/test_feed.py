@@ -150,6 +150,54 @@ def test_rows_the_better_list_denies_are_left_out_and_counted(feed, tmp_path):
     assert len(shown(feed, ledger)) == 1
 
 
+def test_a_balance_that_is_ahead_of_its_transactions_counts(feed, tmp_path):
+    ledger = ledger_of(tmp_path, [(day(3), "-10.00", "Market", "")])
+    balance = lambda: Views(ledger, live=feed.overlay(ledger, TODAY).live, today=TODAY).accounts()[0]  # noqa: E731
+    take(feed, [Row(day(3), Decimal("-10.00"), "Market")], "90.00")
+    assert (balance()["balance"], balance()["unlisted"]) == (90, 0)
+    take(feed, [Row(day(3), Decimal("-10.00"), "Market")], "1090.00")
+    assert (balance()["balance"], balance()["unlisted"]) == (1090, 1000)
+    take(feed, [Row(day(3), Decimal("-10.00"), "Market"), Row(day(6), Decimal("1000.00"), "Somebody")], "1090.00")
+    assert (balance()["balance"], balance()["unlisted"], balance()["pending"]) == (1090, 0, 1000)
+    # One that the bank counts already, although it is not final.
+    take(feed, [Row(day(3), Decimal("-10.00"), "Market"), Row(day(6), Decimal("1000.00"), "Somebody"),
+                Row(day(7), Decimal("-5.00"), "Cafe", pending=True)], "1085.00")
+    assert (balance()["balance"], balance()["unlisted"]) == (1085, 0)
+
+
+def test_the_balance_of_a_connection_that_fell_behind_does_not_count(feed, tmp_path):
+    take(feed, [Row(day(3), Decimal("-10.00"), "Market")], "90.00")
+    ledger = ledger_of(tmp_path, [(day(3), "-10.00", "Market", ""), (day(20), "-30.00", "Market", "")])
+    assert feed.overlay(ledger, TODAY).live.unlisted == {}
+
+
+def test_money_from_oneself_is_no_income(feed, tmp_path):
+    path = tmp_path / "main.beancount"
+    ledger_of(tmp_path, [])
+    with path.open("a") as file:
+        for n in range(3):
+            file.write(f'\n{day(n)} * "Ida Example" "Savings"\n  {SAVINGS}  -5.00 EUR\n  {ACCOUNT}  5.00 EUR\n')
+    ledger = Ledger(path)
+    take(feed, [Row(day(9), Decimal("700.00"), "Ida Example")])
+    assert [(b.kind, b.splits) for b in feed.overlay(ledger, TODAY).live.bookings] == [("unmatched", [])]
+    take(feed, [Row(day(8), Decimal("-700.00"), "Ida Example", iban=IBAN)], key=OTHER, account=SAVINGS)
+    assert [b.kind for b in feed.overlay(ledger, TODAY).live.bookings] == ["transfer"]
+
+
+def test_cash_that_became_a_share_is_no_spending(feed, tmp_path):
+    path = tmp_path / "main.beancount"
+    ledger_of(tmp_path, [])
+    with path.open("a") as file:
+        file.write(f'\n2020-01-01 open Assets:Broker:Shares\n{day(1)} * "Shares"\n'
+                   f'  Assets:Broker:Shares  2 XX0000000001 {{10.00 EUR}}\n  {ACCOUNT}  -20.00 EUR\n')
+    ledger = Ledger(path)
+    take(feed, [Row(day(9), Decimal("-30.00"), "Shares", isin="XX0000000001")])
+    live = feed.overlay(ledger, TODAY).live
+    assert [(b.kind, b.splits) for b in live.bookings] == [("invest", [])]
+    views = Views(ledger, live=live, today=TODAY)
+    assert views.balance("Assets:Broker:Shares") == 50 and views.summary("2026-06")["spent"] == 0
+
+
 def test_a_difference_is_told(feed, tmp_path):
     take(feed, [SHOP], "50.00")
     assert report(feed, ledger_of(tmp_path, [])).difference == Decimal("-40.00")

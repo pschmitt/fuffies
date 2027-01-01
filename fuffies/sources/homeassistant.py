@@ -1,10 +1,11 @@
 """Bank accounts and coin wallets that Home Assistant already reads, from its sensors.
 
-It understands the attributes of the FinTS and Enable Banking components: a
-balance as the state, and a list `transactions`. A sensor whose unit is a coin
+It understands the attributes of the FinTS, Enable Banking and Trade Republic
+components: a balance as the state, and a list `transactions`. A sensor whose unit is a coin
 is a wallet.
 """
 
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -34,6 +35,20 @@ def row_of(entry):
                pending=(entry.get("status") or "BOOK") != "BOOK")
 
 
+def event_row(entry):
+    """An event of a broker's timeline, as Trade Republic tells it, or None if it moved no cash."""
+    kind, at = str(entry.get("event_type") or ""), Decimal(str(entry["timestamp"]))
+    if "SAVEBACK" in kind:  # a present: it pays for the shares itself
+        return None
+    day = datetime.fromtimestamp(float(at / 1000 if at > 10**11 else at)).astimezone().date()
+    title, isin = joined(entry.get("title")), joined(entry.get("isin"))
+    # A dividend names a share too, but buys none.
+    trade = isin and re.search("TRAD|SAVINGS|SPARE_CHANGE|ROUND", kind)
+    return Row(day=day, amount=Decimal(str(entry["amount"])), payee=title,
+               note=joined(entry.get("subtitle")) if isin else "",
+               ref=joined(entry.get("id")), isin=isin if trade else "")
+
+
 def coin_row(entry):
     """A payment of a wallet in coins, or None if it does not count (yet)."""
     if entry.get("type") in ("pending", "pool", "failed") or (entry.get("status") or "completed") != "completed":
@@ -49,8 +64,8 @@ class HomeAssistant(Source):
     kind = "homeassistant"
     title = "Home Assistant"
     site = "home-assistant.io"
-    about = ("Balance sensors for bank accounts (FinTS, Enable Banking) and crypto wallets, and share prices. "
-             "Needs a long-lived access token.")
+    about = ("Balance sensors for bank accounts (FinTS, Enable Banking, Trade Republic) and crypto wallets, "
+             "and share prices. Needs a long-lived access token.")
     every = 10
     fields = (
         Field("url", "Address", hint="http://homeassistant.local:8123"),
@@ -137,8 +152,10 @@ class HomeAssistant(Source):
             return None
         listed = attributes.get("transactions")
         try:
-            rows = [r for r in map(row_of, listed or []) if r.amount and r.day <= date.today()]
-        except (ValueError, KeyError, InvalidOperation):
+            events = bool(listed) and "timestamp" in listed[0] and "event_type" in listed[0]
+            rows = [r for r in map(event_row if events else row_of, listed or [])
+                    if r and r.amount and r.day <= date.today()]
+        except (ValueError, KeyError, TypeError, InvalidOperation):
             notes.append(f"{name} has a transaction without a date or amount.")
             return None
         if attributes.get("stale"):
