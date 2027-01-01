@@ -185,7 +185,8 @@ class Views:
         current = month == self.month
         days = calendar.monthrange(*map(int, month.split("-")))[1]
         day = self.today.day if current else days
-        until_now = total(total(self.flows(shift(month, -n), day)[1].values()) for n in range(1, 4)) / 3
+        by_now = [self.flows(shift(month, -n), day if current else 31)[1] for n in range(1, 4)]
+        until_now = total(total(m.values()) for m in by_now) / 3
         before = [self.flows(shift(month, -n))[1] for n in range(1, 4)]
         whole = total(total(m.values()) for m in before) / 3
         allowance, source = self.allowance(month)
@@ -198,12 +199,17 @@ class Views:
         for c in categories:
             c["usual"] = euro(total(m[c["id"]] for m in before) / 3)
             c["limit"] = self.decided.limits.get(c["id"])
+        # What makes the difference to those months, the biggest first.
+        changes = {c: spent.get(c, ZERO) - total(m.get(c, ZERO) for m in by_now) / 3 for c in {*spent}.union(*by_now)}
+        changes = sorted(((by, c) for c, by in changes.items() if abs(by) >= 25), key=lambda x: (-abs(x[0]), x[1]))[:5]
         return {
             "month": month, "today": self.today.isoformat(), "current": current, "day": day, "days": days,
             "allowance": euro(allowance), "allowanceSource": source, "note": NOTE,
             "spent": euro(out), "left": euro(allowance - out),
             "income": euro(total(income.values())), "invested": euro(invested),
-            "usualByNow": euro(until_now), "toCome": euro(to_come), "toComeCount": len(due),
+            "usualByNow": euro(until_now),
+            "changes": [{"id": c, "name": self.category_name(c), "by": euro(by)} for by, c in changes],
+            "toCome": euro(to_come), "toComeCount": len(due),
             "expected": euro(out + max(whole - until_now, to_come)) if current else None,
             "categories": categories, "incomes": ranked(income, self.category_name),
             "shared": {

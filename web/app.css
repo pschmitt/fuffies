@@ -157,6 +157,13 @@ main > section .left { margin: 8px 0 20px; }
 .facts dt { font-size: .875rem; color: var(--quiet); }
 .facts dd { font-weight: 700; font-size: 1.125rem; }
 .pace { margin-top: 12px; }
+.changes { display: grid; gap: 8px; margin-top: 12px; }
+.changes > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.changes dt { flex: 0 0 7.5rem; color: var(--quiet); font-size: .9375rem; }
+.changes dd { flex: 1 1 200px; display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; }
+.changes a { display: inline-flex; align-items: center; min-height: 32px; white-space: nowrap; text-decoration: none; }
+.changes a:hover { text-decoration: underline; }
+.changes b { margin-left: 6px; }
 
 /* Two columns that fill up on their own; on a phone the parts sort themselves into one. */
 .pair { display: grid; gap: 40px var(--gap); margin-top: 40px; }

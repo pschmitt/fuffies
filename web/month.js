@@ -3,15 +3,26 @@ import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { count, euros, h, monthName, shift } from './lib.js';
 import { pile } from './pile.js';
-import { app, big, draw, facts, fold, head, row } from './ui.js';
+import { app, big, draw, facts, fold, glyph, head, row } from './ui.js';
 
 function forecast(sum) {
   const pace = sum.spent - sum.usualByNow;
-  const than = Math.abs(pace) < 25 ? `Spending is about the same as usual${sum.current ? ' so far' : ''}.`
-    : `Spending is ${euros(Math.abs(pace))} ${pace > 0 ? 'higher' : 'lower'} than usual${sum.current ? ' at this point in the month' : ''}.`;
-  return h('p', { class: 'pace quiet' }, than,
-    sum.toComeCount > 0 && [' ', h('a', { href: '/plan' }, `${count(sum.toComeCount, 'fixed cost')}`), ` still to come (${euros(sum.toCome)}).`],
-    sum.expected > sum.spent + 25 && ` Expected total this month: ${euros(sum.expected)}.`);
+  const before = sum.current ? `by the same day in the 3 months before (${euros(sum.usualByNow)} on average)`
+    : `the average of the 3 months before (${euros(sum.usualByNow)})`;
+  const you = sum.current ? 'So far you spent' : 'You spent';
+  const than = !sum.usualByNow ? '' : Math.abs(pace) < 25 ? `${you} about as much as ${before}.`
+    : `${you} ${euros(Math.abs(pace))} ${pace > 0 ? 'more' : 'less'} than ${before}.`;
+  const changes = than ? sum.changes || [] : [];
+  const part = (title, list) => list.length > 0 && h('div', null, h('dt', null, title), h('dd', null, list.map((c) => h('a', {
+    href: `/bookings?month=${sum.month}&category=${encodeURIComponent(c.id)}`,
+  }, glyph(emblem(c.id)), c.name, ' ', h('b', null, `${c.by > 0 ? '+' : '-'}${euros(Math.abs(c.by))}`)))));
+  return [
+    h('p', { class: 'pace quiet' }, than,
+      sum.toComeCount > 0 && [' ', h('a', { href: '/plan' }, `${count(sum.toComeCount, 'fixed cost')}`), ` still to come (${euros(sum.toCome)}).`],
+      sum.expected > sum.spent + 25 && ` Expected total this month: ${euros(sum.expected)}.`),
+    changes.length > 0 && h('dl', { class: 'changes' },
+      part('More spent on', changes.filter((c) => c.by > 0)), part('Less spent on', changes.filter((c) => c.by < 0))),
+  ];
 }
 
 function spending(sum) {

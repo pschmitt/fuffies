@@ -377,6 +377,19 @@ def test_left_is_what_came_in_minus_what_was_spent(feed, tmp_path):
     assert left("2026-04", date(2026, 4, 20)) == (4800, "income")
 
 
+def test_what_made_a_month_more_expensive(feed, tmp_path):
+    rows = [(date(2026, 1, 31), "-300", "Shop", ""), (date(2026, 2, 5), "-300", "Shop", ""),
+            (date(2026, 4, 3), "-500", "Shop", ""), (date(2026, 5, 20), "-30", "Shop", "")]
+
+    def month(name, today=TODAY):
+        found = Views(ledger_of(tmp_path, rows), feed.store.decided(), today=today).summary(name)
+        return found["usualByNow"], [(c["id"], c["by"]) for c in found["changes"]]
+    assert month("2026-04") == (200, [("Groceries", 300)])  # all of January counts, though April is shorter
+    assert month("2026-05") == (266.67, [("Groceries", -236.67)])
+    assert month("2026-06") == (176.67, [("Groceries", -176.67)])  # nothing spent at all
+    assert month("2026-05", date(2026, 5, 2))[0] == 0  # a month that goes on: only up to the same day
+
+
 def test_what_a_coin_cost_when_the_amount_moved():
     from fuffies.views import cost_now
     held, cost, price = Decimal(2), Decimal(600), Decimal(500)
