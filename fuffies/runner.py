@@ -266,6 +266,7 @@ class Runner:
                     "account": t["account"], "wallet": bool(t["wallet"]),
                     "currency": t["currency"], "balance": money(t["balance"]),
                     "balanceDay": t["balance_day"].isoformat() if t["balance_day"] else None,
+                    "closed": t["closed"].isoformat() if t["closed"] else None,
                     "provisional": r.provisional if r else 0, "leftOut": r.left_out if r else 0,
                     "difference": money(r.difference) if r else None}
                     for t in streams if t["source"] == s["id"] for r in [reports.get((s["id"], t["key"]))]]})

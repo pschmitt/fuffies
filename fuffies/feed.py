@@ -8,6 +8,7 @@ then connections. A booking that a more trusted list has is not shown again.
 
 import hashlib
 import json
+import re
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, pr
   PRIMARY KEY (currency, day));
 """
 DOCUMENTS = {"files", "folder", "mail", "bichon", "browser"}
+PAYPAL = re.compile(r"votre achat aupr[eè]s|ihr einkauf bei|your purchase (?:at|from)", re.I)  # its direct debits
 WEEK = 7  # how long a bank takes to be debited for a payment through PayPal
 IGNORE = ""  # the user does not want this account; None: not decided yet
 
@@ -103,6 +105,9 @@ class Feed:
                 store.db.execute("UPDATE sources SET good = ran WHERE state = 'ok'")
             if "became" not in [column[1] for column in store.db.execute("PRAGMA table_info(rows)")]:
                 store.db.execute("ALTER TABLE rows ADD COLUMN became TEXT NOT NULL DEFAULT ''")
+            if "marks" not in [column[1] for column in store.db.execute("PRAGMA table_info(streams)")]:
+                store.db.execute("ALTER TABLE streams ADD COLUMN marks TEXT NOT NULL DEFAULT '{}'")
+                store.db.execute("ALTER TABLE streams ADD COLUMN closed TEXT")
 
     def _read(self, sql, *args):
         return self.store._read(sql, *args)
@@ -142,8 +147,9 @@ class Feed:
         self._write("DELETE FROM sources WHERE id = ?", number)
         self.version += 1
 
-    def assign(self, source, key, account):
-        self._write("UPDATE streams SET account = ? WHERE source = ? AND key = ?", account, source, key)
+    def assign(self, source, key, account, closed=None):
+        self._write("UPDATE streams SET account = ?, closed = ? WHERE source = ? AND key = ?",
+                    account, closed.isoformat() if closed else None, source, key)
         self.version += 1
 
     def settle(self, ledger):
@@ -159,13 +165,16 @@ class Feed:
                     self.assign(s["source"], s["key"], sure)
 
     def streams(self):
-        names = ("source", "key", "name", "currency", "wallet", "account", "balance", "balance_day", "spans", "seen")
+        names = ("source", "key", "name", "currency", "wallet", "account", "balance", "balance_day", "spans", "seen",
+                 "marks", "closed")
         rows = self._read(f"SELECT {', '.join(names)} FROM streams ORDER BY source, name")  # noqa: S608
         out = [dict(zip(names, row, strict=True)) for row in rows]
         for s in out:
             s["balance"] = Decimal(s["balance"]) if s["balance"] is not None else None
             s["balance_day"] = date.fromisoformat(s["balance_day"]) if s["balance_day"] else None
             s["spans"] = [tuple(map(date.fromisoformat, span)) for span in json.loads(s["spans"])]
+            s["marks"] = {date.fromisoformat(day): Decimal(n) for day, n in json.loads(s["marks"]).items()}
+            s["closed"] = date.fromisoformat(s["closed"]) if s["closed"] else None
         return out
 
     def newest(self):
@@ -184,9 +193,12 @@ class Feed:
     def take(self, source, found, today=None):
         """Store what a source found. The same report twice changes nothing."""
         today = today or date.today()
+        papers = (self.source(source) or {}).get("kind") in DOCUMENTS
         for s in found.statements:
             with self.store.together():
                 self._stream(source, s.key, s.name, s.currency, False, s.balance, s.balance_day)
+                if papers and s.balance is not None and s.balance_day:
+                    self._mark(source, s.key, s.balance_day, s.balance)
                 self._rows(source, s.key, s.rows, s.since, s.until, today)
         for w in found.wallets:
             with self.store.together():
@@ -207,6 +219,14 @@ class Feed:
             "seen = excluded.seen",
             source, key, name, currency, int(wallet), None if balance is None else str(balance),
             balance_day.isoformat() if balance_day else None, time.time())
+
+    def _mark(self, source, key, day, balance):
+        """Keeps the balance of every statement: months may be missing between two of them."""
+        ((marks,),) = self._read("SELECT marks FROM streams WHERE source = ? AND key = ?", source, key)
+        marks = json.loads(marks)
+        if marks.get(day.isoformat()) != str(balance):
+            self._write("UPDATE streams SET marks = ? WHERE source = ? AND key = ?",
+                        json.dumps({**marks, day.isoformat(): str(balance)}), source, key)
 
     def _rows(self, source, key, listed, since, until, today):
         known = self.rows(source, key)
@@ -271,7 +291,7 @@ class Feed:
         kinds = {s["id"]: s["kind"] for s in self.sources()}
         streams = self.streams()
         links = dict(self._read("SELECT booking, live FROM links"))
-        reports, fresh, wallets, openings, ibans, unlisted = {}, [], [], {}, {}, {}
+        reports, fresh, wallets, openings, ibans, unlisted, closed = {}, [], [], {}, {}, {}, {}
         accounts, coins = defaultdict(list), defaultdict(lambda: defaultdict(list))
         for s in streams:
             if s["wallet"]:
@@ -286,7 +306,9 @@ class Feed:
             shown = self._account(ledger, account, group, links, reports, ibans)
             fresh += [(account, row) for row in shown]
             if account not in ledger.positions:
-                openings[account] = self._opening(group, shown)
+                openings[account] = self._openings(group, shown, today)
+                if end := max((s["closed"] for s in group if s["closed"]), default=None):
+                    closed[account] = end
             elif account not in ledger.closed:
                 unlisted[account] = self._unlisted(ledger, account, group, shown, kinds)
         known = {s["key"]: s["account"] for s in streams if s["account"] and not s["wallet"]}
@@ -306,7 +328,7 @@ class Feed:
         for currency, day, price in self._read("SELECT currency, day, price FROM prices ORDER BY day"):
             latest.setdefault(currency, []).append((day, Decimal(price)))
         live = Live(bookings=bookings, was=was, names=through, wallets=wallets, prices=latest, openings=openings,
-                    ibans=ibans, coins=coins, unlisted={a: n for a, n in unlisted.items() if n},
+                    closed=closed, ibans=ibans, coins=coins, unlisted={a: n for a, n in unlisted.items() if n},
                     settled={b.id for b in settled.values()})
         return Overlay(live, reports)
 
@@ -326,13 +348,20 @@ class Feed:
                 "currency": stream["currency"], "days": days[::-1] or [(today.isoformat(), units)]}
 
     @staticmethod
-    def _opening(group, shown):
-        """What was there before the first booking we know, from the bank's balance."""
+    def _openings(group, shown, today):
+        """[(day, what was there beyond the bookings we know)], from every balance the bank told.
+
+        The first one also holds before its day. A closed account has nothing left.
+        """
+        told = {day: n for s in group for day, n in s["marks"].items()}
         s = next((s for s in reversed(group) if s["balance"] is not None), None)
-        if s is None:
-            return ZERO
-        return s["balance"] - sum((r.amount for r in shown if not r.pending
-                                   and (s["balance_day"] is None or r.day <= s["balance_day"])), ZERO)
+        if s is not None:
+            told[s["balance_day"] or today] = s["balance"]
+        if end := max((s["closed"] for s in group if s["closed"]), default=None):
+            told = {**{day: n for day, n in told.items() if day < end}, end: ZERO}
+        return [(day.isoformat(), n - sum((r.amount for r in shown if not r.pending and (
+            r.day <= day or s is not None and s["balance_day"] is None and day == today)), ZERO))
+            for day, n in sorted(told.items())]
 
     def _unlisted(self, ledger, account, group, shown, kinds):
         """What a connected bank's balance has beyond all bookings: some banks change it before they list the booking.
@@ -423,7 +452,7 @@ class Feed:
     def _settled(ledger, fresh, known, ibans):
         """{row id: ledger booking} of transfers whose other side the ledger still waits for.
 
-        An IBAN has to say so: the same amount alone proves nothing.
+        An IBAN has to say so, or a name: the same amount alone proves nothing.
         """
         waiting = defaultdict(list)
         for b in ledger.bookings:
@@ -435,6 +464,28 @@ class Feed:
             near = [(abs((b.day - row.day).days), b.id, b) for b, a in waiting.get(-row.amount, ())
                     if a != account and b.id not in used and abs((b.day - row.day).days) <= NEAR
                     and (known.get(b.iban or ibans.get(b.id)) == account or known.get(row.iban) == a)]
+            if near:
+                out[row.id] = min(near)[2]
+                used.add(out[row.id].id)
+        # A service like PayPal is paid from a bank a few days later, and only the text says so.
+        bought = defaultdict(list)
+        for b in ledger.bookings:
+            if b.kind == "expense" and len(b.effect) == 1:
+                (account, amount), = b.effect.items()
+                bought[account, amount].append(b)
+        for account, row in sorted(fresh, key=lambda f: f[1].day):
+            if row.id in out or not (told := words(row.payee, row.note)):
+                continue
+            if PAYPAL.search(f"{row.payee} {row.note}"):
+                told |= {"paypal"}
+            near = []
+            for b, a in waiting.get(-row.amount, ()):
+                late = (row.day - b.day).days
+                if a == account or b.id in used or not -1 <= late <= WEEK:
+                    continue
+                shops = [x for x in bought[a, row.amount] if abs((x.day - b.day).days) <= 1]
+                if words(a.partition(":")[2]) & told or any(words(x.payee) & told for x in shops):
+                    near.append((abs(late), b.id, b))
             if near:
                 out[row.id] = min(near)[2]
                 used.add(out[row.id].id)

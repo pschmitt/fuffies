@@ -464,3 +464,66 @@ def test_an_ordinary_account_is_none_that_money_passes_through(feed, tmp_path):
         Row(day(n), Decimal(100 + n), "Somebody") for n in range(4)] + [Row(day(1), Decimal("20.00"), "Refund")]
     take(feed, rows, source=feed.add_source("files", "Other", {}), key=OTHER, account=SAVINGS, whole=False)
     assert len(feed.overlay(ledger, TODAY).live.bookings) == len(rows)
+
+
+def test_an_old_account_with_missing_months_and_an_end(feed, tmp_path):
+    """Every statement tells a balance, and nothing is left after the day it was closed."""
+    ledger = ledger_of(tmp_path, [])
+    folder, old = feed.add_source("folder", "Folder", {}), "Assets:Fernbank:Old"
+    for month, amount, balance in ((1, "50", "50"), (3, "-10", "240"), (4, "5", "245")):
+        first = date(2026, month, 1)
+        feed.take(folder, Found([Statement(OTHER, "Old", [Row(first, Decimal(amount), "Shop")], first,
+                                           first + timedelta(days=27), Decimal(balance),
+                                           first + timedelta(days=27))]), TODAY)
+    feed.assign(folder, OTHER, old)
+    store = Store(tmp_path / "views.db")
+
+    def views():
+        return Views(ledger, store.decided(), feed.overlay(ledger, TODAY).live, TODAY)
+
+    months = ("2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", None)
+    assert [views().balance(old, m) for m in months] == [0, 50, 50, 240, 245, 245, 245]
+    feed.assign(folder, OTHER, old, date(2026, 5, 20))
+    assert [views().balance(old, m) for m in months] == [0, 50, 50, 240, 245, 0, 0]
+    account = next(a for a in views().accounts() if a["id"] == old)
+    assert account["closed"] and not account["inLedger"]
+
+
+def test_a_card_that_topped_up_paypal_is_no_second_purchase(feed, tmp_path):
+    """The ledger has the purchase and waits for the bank that paid. Only a name proves that it is this one."""
+    path = tmp_path / "main.beancount"
+    path.write_text("""
+option "operating_currency" "EUR"
+2020-01-01 open Assets:PayPal
+2020-01-01 open Equity:Unmatched:Funding
+2020-01-01 open Expenses:Groceries
+2026-06-02 * "Corner Shop GmbH" ""
+  id: "a"
+  Assets:PayPal  -20.00 EUR
+  Expenses:Groceries
+2026-06-02 * "Deposit" ""
+  id: "b"
+  Assets:PayPal  20.00 EUR
+  Equity:Unmatched:Funding
+2026-06-02 * "Lamps" ""
+  id: "c"
+  Assets:PayPal  -30.00 EUR
+  Expenses:Groceries
+2026-06-02 * "Deposit" ""
+  id: "d"
+  Assets:PayPal  30.00 EUR
+  Equity:Unmatched:Funding
+2026-06-02 * "Books" ""
+  id: "e"
+  Assets:PayPal  -40.00 EUR
+  Expenses:Groceries
+2026-06-02 * "Deposit" ""
+  id: "f"
+  Assets:PayPal  40.00 EUR
+  Equity:Unmatched:Funding
+""")
+    ledger = Ledger(path)
+    take(feed, [Row(day(3), Decimal(-20), "0815 Corner Shop"), Row(day(4), Decimal(-30), "PAYPAL *X 35314369001"),
+                Row(day(4), Decimal(-40), "Somebody else")], account="Assets:Fernbank:Old")
+    live = feed.overlay(ledger, TODAY).live.bookings
+    assert sorted((int(b.amount), b.kind) for b in live) == [(-40, "expense"), (20, "transfer"), (30, "transfer")]

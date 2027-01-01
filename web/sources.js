@@ -114,20 +114,20 @@ function question(source, again) {
 function place(source, stream, accounts, again) {
   const others = accounts.filter((a) => !a.id.startsWith('wallet:'));
   const title = (id) => (id === '' ? 'Ignore' : id === stream.key ? 'Separate account' : others.find((a) => a.id === id)?.title || id);
-  const put = (account) => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account } });
-  const save = async (account) => {
-    const before = stream.account;
+  const put = (account, closed) => call(`/sources/${source.id}/account`, { method: 'PUT', body: { key: stream.key, account, closed: closed || null } });
+  const save = async (account, closed) => {
+    const before = [stream.account, stream.closed];
     if (!confirm(account === '' ? `Ignore ${stream.name}? Its transactions will no longer be shown.`
       : account === stream.key ? `Show ${stream.name} as a separate account?`
-        : `Assign ${stream.name} to ${title(account)}? Its transactions will be added to that account.`)) return;
-    if (!await attempt(() => put(account))) return;
+        : `Assign ${stream.name} to ${title(account)}? Its transactions will be added to that account.${closed ? ` Its balance will be zero from ${dayFull(closed)}.` : ''}`)) return;
+    if (!await attempt(() => put(account, closed))) return;
     box.replaceChildren(...shown);
-    toast(account === '' ? `${stream.name} is ignored.` : `${stream.name}: ${title(account)}.`, { name: 'Undo', run: () => attempt(() => put(before), 'Undone.').then(again) });
+    toast(account === '' ? `${stream.name} is ignored.` : `${stream.name}: ${title(account)}.`, { name: 'Undo', run: () => attempt(() => put(...before), 'Undone.').then(again) });
     again();
   };
   const choose = () => {
     const option = (value, text) => h('option', { value, selected: value === stream.account }, text);
-    const select = h('select', { 'aria-label': `Account for ${stream.name}`, required: true, onchange: () => { button.disabled = !select.value || select.value === now; } },
+    const select = h('select', { 'aria-label': `Account for ${stream.name}`, required: true, onchange: check },
       stream.account === null && h('option', { value: '' }, 'Choose an account'),
       stream.wallet
         ? [option(stream.key, 'Separate account'), others.filter((a) => a.invested || a.id === stream.account).map((a) => option(a.id, `Part of ${a.title}`))]
@@ -137,11 +137,20 @@ function place(source, stream, accounts, again) {
       h('option', { value: 'none', selected: stream.account === '' }, 'Ignore'));
     const button = h('button', { class: 'go', disabled: true }, 'Save');
     const now = select.value;
+    const date = h('input', { type: 'date', value: stream.closed ?? '', max: new Date().toISOString().slice(0, 10), oninput: check });
+    const ended = h('label', { class: 'small' }, 'Closed on (optional)', date);
+    // The ledger knows when its own accounts were closed.
+    const separate = () => select.value === 'new' || select.value && select.value !== 'none' && !others.find((a) => a.id === select.value)?.inLedger;
+    function check() {
+      ended.hidden = stream.wallet || !separate();
+      button.disabled = !select.value || select.value === now && (ended.hidden || date.value === (stream.closed ?? ''));
+    }
+    check();
     box.replaceChildren(h('form', { class: 'choice', onsubmit: (event) => {
       event.preventDefault();
       const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
-      save({ none: '', new: `Assets:${word || 'Bank'}:Account` }[select.value] ?? select.value);
-    } }, select, h('div', { class: 'buttons' }, button, h('button', { type: 'button', class: 'plain', onclick: () => { box.replaceChildren(...shown); box.querySelector('.more')?.focus(); } }, 'Cancel'))));
+      save({ none: '', new: `Assets:${word || 'Bank'}:Account` }[select.value] ?? select.value, ended.hidden ? null : date.value);
+    } }, select, ended, h('div', { class: 'buttons' }, button, h('button', { type: 'button', class: 'plain', onclick: () => { box.replaceChildren(...shown); box.querySelector('.more')?.focus(); } }, 'Cancel'))));
     select.focus();
   };
   const hint = stream.account === null && stream.suggest && others.find((a) => a.id === stream.suggest);
@@ -164,7 +173,7 @@ function verdict(stream) {
   const parts = [stream.provisional ? `${count(stream.provisional, 'transaction')} not in your ledger yet` : 'No new transactions'];
   if (stream.leftOut) parts.push(`${stream.leftOut} skipped because your ledger covers those days without them`);
   if (stream.difference === 0) parts.push('the balance matches the bank');
-  return `${parts.join(', ')}.`;
+  return `${parts.join(', ')}.${stream.closed ? ` Closed on ${dayFull(stream.closed)}.` : ''}`;
 }
 
 /** The picture of the account it belongs to, else of the bank in its name. */

@@ -10,6 +10,7 @@ opening balance plus all bookings has to be the closing balance, to the cent.
 import re
 import unicodedata
 from bisect import bisect_right
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -522,23 +523,28 @@ def statement(table, solved, lines, several=None):
     closing, first, last, values = solved
     table.entries = [e for n, e in enumerate(table.entries) if n in values]
     values = [values[n] for n in sorted(values)]
-    blocks = [text_of(table, n) for n in range(len(table.entries))]
+    middle = centred(table)
+    blocks = middle or [text_of(table, n) for n in range(len(table.entries))]
     used = {id(line) for block in blocks for line in block[1]} | {id(table.lines[e.index]) for e in table.entries}
     around = [line for line in lines if id(line) not in used]
     start, end = period(around, table, first, last)
+    key, tail = one_of(*several, closing, table.amounts) if several else account(around)
     rows = []
     for entry, value, (texts, _) in zip(table.entries, values, blocks, strict=True):
         day = entry.day if isinstance(entry.day, date) else dated(entry.day, end)
         if day > date.today() + timedelta(days=5):
             raise Failed("the PDF has transactions dated in the future")
         if value:
+            if middle:
+                payee, note, iban = other_side(texts, key)
+                rows.append(Row(day, value, payee[:200], note[:500], iban=iban))
+                continue
             payee, *more = [t for t in texts if t] or [""]
             rows.append(Row(day, value, payee[:200], " ".join(more)[:500]))
     days = [r.day for r in rows]
     if days and (min(days) < start - timedelta(days=40) or max(days) > end + timedelta(days=10)):
         raise Failed("the days in this PDF do not fit its period")
     since, until = min([start, *days]), max([end, *days])
-    key, tail = one_of(*several, closing, table.amounts) if several else account(around)
     name = f"Account {tail}" if len(tail) == 4 else tail
     return Statement(key=key, name=name, rows=rows, since=since, until=until, balance=closing,
                      balance_day=until, currency=currency(lines, table))
@@ -581,14 +587,19 @@ def dated(short, end):
     raise Failed("a day in the PDF does not exist")
 
 
+def after_days(entry, line):
+    """Where the text of an entry begins."""
+    begin = entry.rest
+    while hit := re.compile(rf"\s*(?:{DAY}|\d\d[./]\d\d\.?(?![\d,./]))\s*").match(line.low, begin):
+        begin = hit.end()  # the day of the value
+    return begin + len(line.text[begin:]) - len(line.text[begin:].lstrip())
+
+
 def text_of(table, number):
     """(texts, lines under it) of an entry: what stands left of the amounts, down to the next entry."""
     entry, lines = table.entries[number], table.lines
     line = lines[entry.index]
-    begin = entry.rest
-    while hit := re.compile(rf"\s*(?:{DAY}|\d\d[./]\d\d\.?(?![\d,./]))\s*").match(line.low, begin):
-        begin = hit.end()  # the day of the value
-    begin += len(line.text[begin:]) - len(line.text[begin:].lstrip())
+    begin = after_days(entry, line)
     first = entry.sums[0]
     left = line.left[begin] if begin < len(line.left) and begin < first.start else None
     texts = [strip_days(line.text[begin:first.start])] if left is not None else []
@@ -607,6 +618,80 @@ def text_of(table, number):
         under.append(now)
         before = now
     return texts, under
+
+
+def centred(table):
+    """[(cells, other lines of it)] of every entry if all cells stand in the middle of their row, else None.
+
+    Then a booking begins above its day. What proves it: the lines below mirror the lines above.
+    """
+    lines, rows = table.lines, {e.index: after_days(e, table.lines[e.index]) for e in table.entries}
+    if not rows:
+        return None
+    right, starts = min(e.sums[-1].x0 for e in table.entries), Counter()
+    for index, line in enumerate(lines):
+        if index not in rows and any(lines[i].page == line.page and abs(lines[i].y - line.y) < 4 * line.height
+                                     for i in rows):
+            starts.update({round(line.left[n]) for n in (0, *(hit.end() for hit in re.finditer(GAP, line.text)))})
+    columns = []
+    for x in sorted(x for x, n in starts.items() if n >= max(len(rows) / 5, min(len(rows), 2)) and x < right - 20):
+        if not columns or x - columns[-1] > 20:
+            columns.append(x)
+
+    def cells(line, begin=0, stop=None):
+        """{column: text}"""
+        out = {}
+        for n in range(begin, len(line.text) if stop is None else stop):
+            column = next((c for c in reversed(columns) if line.left[n] >= c - 3), None)
+            if column is not None:
+                out[column] = out.get(column, "") + line.text[n]
+        return {c: text for c, t in out.items() if (text := strip_days(t))}
+
+    numbers, out, mirrored, lonely, used = sorted(rows), [], 0, 0, set()
+    for place, index in enumerate(numbers):
+        line = lines[index]
+        if not columns or line.left[min(rows[index], len(line.left) - 1)] < columns[0] - 3:
+            return None  # the text begins left of every cell
+        mine = cells(line, rows[index], next(e for e in table.entries if e.index == index).sums[0].start)
+        over = range(index - 1, numbers[place - 1] if place else -1, -1)
+        under = range(index + 1, numbers[place + 1] if place + 1 < len(numbers) else len(lines))
+        texts, others = [], set()
+        for column in columns:
+            above, last = [], line
+            for n in over:
+                if lines[n].page != line.page or lines[n].y - last.y > 1.3 * line.height or n in used:
+                    break
+                if column in cells(lines[n]):
+                    above.append(n)
+                    last = lines[n]
+            below = [n for a in above for n in under if lines[n].page == line.page and column in cells(lines[n])
+                     and abs(lines[a].y + lines[n].y - 2 * line.y) < 1.5]
+            mirrored += len(below)
+            lonely += len(above) - len(below)  # an empty line of the cell
+            others |= {*above, *below}
+            text = [*(cells(lines[n])[column] for n in above[::-1]), mine.get(column),
+                    *(cells(lines[n])[column] for n in below)]
+            texts.append([t for t in text if t])
+        used |= others
+        out.append(([t for t in texts if t], [lines[n] for n in sorted(others)]))
+    return out if mirrored > max(2, 9 * lonely) else None
+
+
+def other_side(cells, own):
+    """(payee, note, IBAN) from the cells of a booking: the last one tells, those before it say what kind it is."""
+    *kind, told = cells or [[]]
+    kind = [" ".join(c) for c in kind]
+    at = next((n for n, t in enumerate(told) if re.match(r"(?:from|to|von|an|de|a) \S", plain(t))), None)
+    if at is None:
+        return " ".join(told), " ".join(kind), ""
+    before, name = " ".join(told[:at]), " ".join(told[at:]).partition(" ")[2]
+    hit = re.search(r"\s*\b[A-Z]{2}\d\d[A-Z0-9]{8,}(?:\s[A-Z0-9]{1,4})*$", name)
+    found = ibans_in(Line(0, 0, 0, hit[0].replace(" ", ""), [], [])) if hit else []
+    if found:
+        name = name[:hit.start()].strip()
+    if found and found[0] == own or not found and before and hit is None and kind and "debit" in plain(kind[0]):
+        return before or name, " ".join(kind), ""  # a direct debit names the one who pays: that is the user
+    return name, " ".join(filter(None, [before, *kind])), found[0] if found else ""
 
 
 def strip_days(text):

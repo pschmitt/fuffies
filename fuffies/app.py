@@ -627,7 +627,11 @@ async def assign_stream(request):
         raise Problem(404, "this data source has no such account")
     if account and account != key and not ACCOUNT.fullmatch(account):
         raise Problem(400, "an account must look like Assets:Bank:Checking")
-    state.feed.assign(source["id"], key, account)
+    try:
+        closed = date.fromisoformat(data["closed"]) if data.get("closed") and account else None
+    except (TypeError, ValueError):
+        raise Problem(400, "the closing date must look like 2026-01-31") from None
+    state.feed.assign(source["id"], key, account, closed)
     return Response(status_code=204)
 
 

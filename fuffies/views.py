@@ -49,7 +49,8 @@ class Live:
     wallets: list = field(default_factory=list)
     coins: dict = field(default_factory=dict)  # ledger account -> currency -> [(day, units) lists], what is there now
     prices: dict = field(default_factory=dict)  # currency -> [(day, price)], oldest first
-    openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> euros before the first booking
+    openings: dict = field(default_factory=dict)  # accounts the ledger does not have -> [(day, euros beyond bookings)]
+    closed: dict = field(default_factory=dict)  # those of them that do not exist any more -> day
     ibans: dict = field(default_factory=dict)  # ledger booking -> IBAN of the other side a source told
     unlisted: dict = field(default_factory=dict)  # account -> euros its bank has beyond all bookings
     settled: set = field(default_factory=set)  # ledger bookings a live one shows with both sides
@@ -326,7 +327,8 @@ class Views:
     def balance(self, account, month=None):
         extra = total(n for m, n in self.provisional.get(account, ()) if month is None or m <= month)
         if account not in self.ledger.positions:
-            return self.live.openings.get(account, ZERO) + extra
+            told = self.live.openings.get(account) or [("", ZERO)]
+            return next((n for day, n in reversed(told) if month is None or day[:7] <= month), told[0][1]) + extra
         if month is None or month >= self.month:
             extra += self.live.unlisted.get(account, ZERO)
         return total(h[5] for h in self.holdings(account, month)) + extra
@@ -376,7 +378,9 @@ class Views:
                 **self.look(account),
                 "shared": is_shared(account), "atCost": any(h[0] != BASE and h[3] is None for h in rows),
                 "invested": self.invested(account), "holdings": held(rows),
-                "balance": euro(self.balance(account)), "closed": account in self.ledger.closed,
+                "balance": euro(self.balance(account)),
+                "closed": account in self.ledger.closed or account in self.live.closed,
+                "inLedger": account in self.ledger.positions,
                 "pending": euro(total(n for _, n in self.provisional.get(account, ()))),
                 "unlisted": euro(self.live.unlisted.get(account, ZERO)),
                 "first": self.first[account], "last": self.last[account]})

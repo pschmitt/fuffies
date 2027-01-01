@@ -141,7 +141,9 @@ def document(base, shared_category):
                 "text": {"type": "string"}}),
             "/sources/{id}/account": path("Say which account of the ledger it is", number, method="put", body={
                 "key": {"type": "string"},
-                "account": {"type": ["string", "null"], "description": "empty leaves it out"}}),
+                "account": {"type": ["string", "null"], "description": "empty leaves it out"},
+                "closed": {"type": ["string", "null"], "format": "date",
+                           "description": "the day it was closed, if the ledger does not have the account"}}),
             "/settings": {
                 **path("Monthly amount and rules"),
                 **path("Set the monthly amount, or whether property minus loans counts in what you own", method="patch",

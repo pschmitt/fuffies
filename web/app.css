@@ -393,6 +393,7 @@ main > section:has(> .dropzone), .source { margin-bottom: 32px; }
 .source .off .who, .source .off .mark { opacity: .6; }
 .choice { width: 100%; }
 .choice select { width: 100%; }
+.choice label { display: grid; gap: 4px; margin: 10px 0 2px; justify-items: start; }
 .glyph { display: inline-grid; flex: none; vertical-align: -.2em; margin-right: 6px; }
 .glyph svg { width: 1.15em; height: 1.15em; }
 .glyph.large svg { width: 32px; height: 32px; color: var(--out); }
@@ -406,7 +407,7 @@ main > section:has(> .dropzone), .source { margin-bottom: 32px; }
 .kinds .glyph { align-self: center; grid-row: span 2; color: var(--quiet); }
 .kinds .small { grid-column: 2; }
 .source .place { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
-.source select { height: 44px; padding: 0 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--ground); max-width: 100%; }
+.source select, .choice input { height: 44px; padding: 0 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--ground); max-width: 100%; }
 .ask { display: grid; justify-items: start; gap: 10px; margin: 12px 0; padding: 16px; border-radius: 16px; background: var(--sunk); }
 .ask .field { width: 100%; margin: 0; }
 .warn { color: var(--alarm); font-weight: 600; }

@@ -154,3 +154,52 @@ def test_waiting_files_are_read_again_when_fuffies_learned_more():
 def test_iban_has_the_length_of_its_country():
     with pytest.raises(ValueError, match="22 characters"):
         clean_iban("DE" + "893704004405320130")
+
+
+def middle(*rows, closing, height=10):
+    """A page whose cells stand in the middle of their row, as (day, kind, lines, amount)."""
+    from reportlab.pdfgen.canvas import Canvas
+    out = io.BytesIO()
+    canvas, y = Canvas(out), 780
+    canvas.setFont("Helvetica", height)
+    for x, text in ((24, "Accounting period 1 Jan 2026 - 31 Jan 2026"), (400, "Balance on 1 Jan 2026 1 000.00 EUR")):
+        canvas.drawString(x, y, text)
+    y -= 40
+    for x, text in ((24, "Booking Date"), (114, "Value Date"), (204, "Type"), (351, "Description"), (520, "Amount")):
+        canvas.drawString(x, y, text)
+    for day, kind, lines, amount in rows:
+        y -= 11.6 * max(len(lines), len(kind)) / 2 + 12
+        canvas.drawString(24, y, day)
+        canvas.drawString(114, y, day)
+        canvas.drawRightString(570, y, f"{amount} EUR")
+        for x, cell in ((204, kind), (304, lines)):
+            for n, text in enumerate(cell):
+                canvas.drawString(x, y + 11.6 * ((len(cell) - 1) / 2 - n), text)
+        y -= 11.6 * max(len(lines), len(kind)) / 2 + 2
+    canvas.drawString(24, y - 40, f"Balance on 31 Jan 2026 {closing} EUR")
+    canvas.drawString(24, y - 80, f"IBAN: {MINE}")
+    canvas.save()
+    return out.getvalue()
+
+
+def test_cells_in_the_middle_of_their_row():
+    """What stands above the day of a booking belongs to it, not to the one before."""
+    content = middle(
+        ("02.01.2026", ["SEPA Credit", "Transfer"], ["Rent January", "to Ada Beispiel", THEIRS], "-500.00"),
+        ("03.01.2026", ["Card purchase"], ["CORNER SHOP", "FERNSTADT DE"], "-20.00"),
+        ("04.01.2026", ["Card purchase"], ["BAKERY FERNSTADT DE"], "-3.00"),
+        ("05.01.2026", ["SEPA Direct Debit"], ["Contract 77", "phone.example", "to Max Muster", MINE], "-10.00"),
+        ("06.01.2026", ["SEPA Credit", "Transfer"], ["from Example Works", THEIRS], "1 200.00"), closing="1 667.00")
+    s = one_of_bytes(content)
+    assert (s.key, s.balance, s.balance_day) == (MINE, Decimal("1667.00"), date(2026, 1, 31))
+    assert [(str(r.amount), r.payee, r.note, r.iban) for r in s.rows] == [
+        ("-500.00", "Ada Beispiel", "Rent January SEPA Credit Transfer", THEIRS),
+        ("-20.00", "CORNER SHOP FERNSTADT DE", "Card purchase", ""),
+        ("-3.00", "BAKERY FERNSTADT DE", "Card purchase", ""),
+        ("-10.00", "Contract 77 phone.example", "SEPA Direct Debit", ""),
+        ("1200.00", "Example Works", "SEPA Credit Transfer", THEIRS)]
+
+
+def one_of_bytes(content):
+    [statement] = read("x.pdf", content).statements
+    return statement
