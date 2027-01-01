@@ -59,9 +59,7 @@ export function monthView({ summary: sum, months, recent, own }) {
             h('span', null, `${over ? { set: 'You spent more than your budget of', usual: 'You spent more than your usual income of', income: 'You spent more than this month’s income' }[sum.allowanceSource]
               : { set: 'left of your budget of', usual: 'left of your usual income of', income: 'left of this month’s income' }[sum.allowanceSource]}${
               sum.allowanceSource === 'income' ? '' : ` ${euros(sum.allowance)}`}`),
-            !over && h('span', { class: 'fuffies' }, count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies'))),
-          h('div', { class: 'days', role: 'img', 'aria-label': `Day ${sum.day} of ${sum.days}` },
-            Array.from({ length: sum.days }, (_, index) => h('i', { class: index < sum.day ? 'past' : null })))),
+            !over && h('span', { class: 'fuffies' }, count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies')))),
         facts([['Income', sum.income, list('kind=earned')], ['Spent', sum.spent, list('kind=spent')], ['Invested', sum.invested, list('kind=invest')]]),
         bare ? h('p', { class: 'pace' }, 'No transactions yet. ', h('a', { href: '/sources' }, 'Connect a bank or upload a statement'), ' to get started.') : forecast(sum)),
       h('section', { class: 'at-latest' },

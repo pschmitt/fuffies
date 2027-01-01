@@ -30,7 +30,6 @@
   --plume: light-dark(#fbe3c4, #2f8ba6);
   --foil: light-dark(#dfe6ee, #8fe9ff);
   --foil-line: light-dark(#f7fafd, #c9f5ff);
-  --day: light-dark(#e86f00, #ffb14e);
   --gone: light-dark(#dde3e8, #2a1a52);
   --out: light-dark(#d96a10, #e07a1c);
   --in: light-dark(#0b8a66, #17a37c);
@@ -116,7 +115,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px var(--gap) calc(104px + e
   main { padding-bottom: 64px; }
 }
 
-/* --- the month: the redesigned fifty, its bottom edge counts the days --- */
+/* --- the month: the redesigned fifty --- */
 .fifty {
   --strip: 19%;
   position: relative; isolation: isolate; overflow: hidden; border-radius: 18px;
@@ -145,15 +144,12 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px var(--gap) calc(104px + e
 .left { container-type: inline-size; }
 .left strong { font-size: min(clamp(3.25rem, 14vw, 6rem), calc(100cqi / (var(--n, 6) * .7))); line-height: 1; }
 .left span { font-size: 1.125rem; font-weight: 600; }
-.fifty .left { padding: 0 20px 12px; }
+.fifty .left { padding: 0 20px 20px; }
 .fifty .left strong { font-size: min(clamp(3.25rem, 14vw, 5rem), calc(66cqi / (var(--n, 6) * .7))); }
 .fifty .left span { flex-basis: 100%; max-width: 84%; font-size: min(1.125rem, 4.4vw); }
 @media (min-width: 560px) { .fifty .left span { max-width: 56%; } }
 .fifty .left .fuffies { font-size: 1rem; font-weight: 500; }
 main > section .left { margin: 8px 0 20px; }
-.days { display: flex; gap: 3px; height: 16px; }
-.days i { flex: 1; background: var(--day); opacity: .3; }
-.days i.past { opacity: 1; }
 .facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-top: 16px; }
 .facts dt { font-size: .875rem; color: var(--quiet); }
 .facts dd { font-weight: 700; font-size: 1.125rem; }
