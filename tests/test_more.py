@@ -116,3 +116,12 @@ def test_what_you_hold_has_a_name(client):  # noqa: F811
     held = {h["currency"]: h for a in client.get("/api/v1/accounts").json() for h in a["holdings"]}
     assert held["BTC"]["name"] == "Bitcoin"  # known without the ledger
     assert held["DE0000000001"]["name"] == "Harbour Works"  # from the ledger
+
+
+def test_the_bank_of_the_shared_account_is_shown(client):  # noqa: F811
+    plan = client.get("/api/v1/plan").json()["fixed"]["items"]
+    (fixed,) = [r for r in plan if r["kind"] == "shared"]
+    assert fixed["route"]["from"] is None and fixed["route"]["to"]["name"] == "shared account"
+    assert all(r["route"] is None for r in plan if r["kind"] != "shared")
+    paid = client.get("/api/v1/bookings?kind=shared").json()["bookings"]
+    assert paid and all(b["route"]["to"]["name"] == "shared account" for b in paid)

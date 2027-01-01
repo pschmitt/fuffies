@@ -258,7 +258,7 @@ class Views:
                     **{k: r[k].isoformat() for k in ("last", "next", "since")},
                     "amount": euro(r["amount"]), "perYear": euro(r["perYear"]),
                     "before": euro(r["before"]) if r["before"] else None,
-                    "categoryName": self.as_json(r["booking"])["categoryName"]}
+                    "categoryName": self.as_json(r["booking"])["categoryName"], "route": self.route(r["booking"])}
         costs = [r for r in self.repeating if r["kind"] != "income"]
         return {"items": [show(r) for r in self.repeating], "perMonth": euro(total(r["perYear"] for r in costs) / 12),
                 "incomePerMonth": euro(total(r["perYear"] for r in self.repeating if r["kind"] == "income") / 12)}
@@ -497,6 +497,10 @@ class Views:
 
     def route(self, b):
         """From where to where money moved between the user's accounts. One side is None while nobody lists it."""
+        if b.kind == "shared":
+            joint = next((a for a in b.effect if is_shared(a)), None) or next(filter(is_shared, b.accounts), None)
+            end = joint and {"name": "shared account", "icon": self.look(joint)["icon"]}
+            return end and ({"from": None, "to": end} if b.amount < 0 else {"from": end, "to": None})
         if not b.own and b.kind != "transfer":
             return None
         ends = [max((a for a, n in b.effect.items() if n * sign > 0), key=lambda a: abs(b.effect[a]), default=None)

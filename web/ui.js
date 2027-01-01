@@ -107,7 +107,7 @@ export const KINDS = {
 };
 
 /** LCL → BoursoBank, with their logos. */
-function way({ from, to }) {
+export function way({ from, to }) {
   const end = (one) => [icon(one.name, one.icon, 'tiny'), one.name];
   const parts = from && to ? [...end(from), h('span', { role: 'img', 'aria-label': 'to' }, ' → '), ...end(to)] : from ? ['From ', ...end(from)] : ['To ', ...end(to)];
   return h('span', { class: 'way' }, parts);

@@ -4,14 +4,14 @@ import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
 import { loansPart } from './loans.js';
-import { app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast } from './ui.js';
+import { app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast, way } from './ui.js';
 
 const EVERY = { month: 'monthly', quarter: 'quarterly', half: 'every 6 months', year: 'yearly' };
 
 function fixedCosts(fixed) {
   const line = (r) => h('li', null, h('a', { href: r.contact ? `/bookings?contact=${r.contact}` : `/bookings?q=${encodeURIComponent(r.payee)}` },
     icon(r.payee, r.icon), h('span', { class: 'who' }, r.payee), h('span', { class: 'sum' }, cents(r.amount)),
-    h('span', { class: 'small quiet' }, `${r.kind === 'shared' ? 'To shared account' : r.categoryName}, next around ${dayShort(r.next)}`,
+    h('span', { class: 'small quiet' }, r.route ? way(r.route) : r.categoryName || 'To shared account', `, next around ${dayShort(r.next)}`,
       r.before && h('span', { class: r.kind !== 'income' && r.amount > r.before ? 'alarm' : null }, `, previously ${cents(r.before)}`)),
     h('span', { class: 'small quiet right' }, EVERY[r.every])));
   const costs = fixed.items.filter((r) => r.kind !== 'income');
