@@ -162,6 +162,10 @@ def get_bookings(request, views):
                         limit=number(request, "limit", 60, 1, 500))
 
 
+def get_trend(request, views):
+    return views.trend(number(request, "count", 12, 1, 240), **filters(request))
+
+
 def get_booking(request, views):
     booking = views.booking(request.path_params["id"])
     if booking is None:
@@ -932,6 +936,7 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/pictures/{{name}}", get_picture),
         Route(f"{api}/categories", cached(lambda r, v: v.categories())),
         Route(f"{api}/bookings", cached(get_bookings)),
+        Route(f"{api}/bookings/months", cached(get_trend)),
         Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
         Route(f"{api}/bookings/{{id}}", cached(get_booking)),
         Route(f"{api}/bookings.csv", get_table),

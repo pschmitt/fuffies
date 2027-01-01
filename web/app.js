@@ -6,7 +6,7 @@ import {
 } from './lib.js';
 import { contactOf, contactsView } from './contacts.js';
 import { find } from './find.js';
-import { icon } from './icon.js';
+import { icon, setMe } from './icon.js';
 import { loanView } from './loans.js';
 import { monthView } from './month.js';
 import { arrive, mark } from './motion.js';
@@ -141,6 +141,7 @@ async function showContacts(params, mine) {
 async function portrait() {
   try {
     const me = await call('/me');
+    if (setMe(me) && me.icon && !document.querySelector('dialog[open]')) route();
     const button = document.querySelector('.bar [aria-label="Settings"]');
     if (me.icon) button?.replaceChildren(icon(me.name, me.icon, 'round'));
     else if (button?.querySelector('.mark')) button.innerHTML = icons.settings;
@@ -280,14 +281,17 @@ async function showBookings(params, mine) {
     drawTrend();
     more(true);
   };
+  let wantedTrend;
   const drawTrend = async () => {
-    const category = params.get('category');
-    if (!category) { trend.replaceChildren(); return; }
+    if (!params.get('category') && !params.get('contact')) { trend.replaceChildren(); return; }
+    const query = new URLSearchParams(params); query.delete('month'); query.set('count', 12); const asked = String(query); wantedTrend = asked;
     try {
-      const months = await call(`/months?count=12&category=${encodeURIComponent(category)}`);
-      if (mine !== visit || params.get('category') !== category) return;
-      const only = months.some((m) => m.spent) ? 'spent' : 'income';
-      draw(trend, (width) => monthsChart(width, months, params.get('month'), (m) => change('month', params.get('month') === m ? null : m), { only, height: 150 }));
+      const found = await call(`/bookings/months?${asked}`);
+      if (mine !== visit || asked !== wantedTrend) return;
+      const sign = found.reduce((sum, m) => sum + m.own + m.shared, 0) > 0 ? 1 : -1; // what the list below adds up to
+      const months = found.map((m) => ({ month: m.month, own: sign * m.own, shared: sign * m.shared }));
+      const stack = { own: ['Personal', 'Personal', sign > 0 ? 'var(--in)' : 'var(--out)'], shared: ['Shared', 'Shared', 'var(--kept)'] };
+      draw(trend, (width) => monthsChart(width, months, params.get('month'), (m) => change('month', params.get('month') === m ? null : m), { stack, height: 150 }));
     } catch (error) { if (error instanceof Away) trend.replaceChildren(); else problem(error); }
   };
   const bar = h('div', { class: 'chips' });

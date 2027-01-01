@@ -108,6 +108,8 @@ def document(base, shared_category):
                  "schema": {"type": "string", "enum": ["pdf", "csv", "xml", "ofx", "qif"]}},
                 *span, query("decimal", about="a comma for amounts like 1.234,50 in PDF and CSV")),
             "/statements/{id}": path("One of the bank's files, as it is", booking),
+            "/bookings/months": path("The total of a search month by month, own and shared money apart",
+                                     query("count", "integer"), query("category"), query("q")),
             "/plan": path("Fixed costs with their next date, limits and goals"),
             "/limits/{category}": path(
                 "Set or remove a category's limit for a month",

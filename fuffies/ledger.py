@@ -68,7 +68,8 @@ def humanise(name):
 
 def spaced(name):
     """A proper name keeps its capitals: TradeRepublic -> Trade Republic."""
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.replace(":", " "))
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.replace(":", " "))
+    return re.sub(r"\b(?:Pay Pal|Bourso Bank)\b", lambda m: m[0].replace(" ", ""), text)
 
 
 def is_shared(account):

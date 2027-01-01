@@ -188,3 +188,22 @@ def test_the_figures_of_a_month_open_their_bookings(client):
                                     ("shared", "earned", found["shared"]["othersPaidIn"])):
             listed = client.get(f"/api/v1/bookings?month={month}&scope={scope}&kind={kind}").json()
             assert listed["sum"] == figure, (month, scope, kind)
+
+
+def test_transfers_say_from_where_to_where(client):
+    found = client.get("/api/v1/bookings", params={"kind": "transfer"}).json()["bookings"]
+    both = [b["route"] for b in found if b["route"]["from"] and b["route"]["to"]]
+    assert both and all(r["from"]["name"] != r["to"]["name"] for r in both)
+    spent = client.get("/api/v1/bookings", params={"kind": "expense"}).json()["bookings"]
+    assert spent and all("route" not in b for b in spent)
+
+
+def test_the_chart_of_a_search_is_what_its_list_adds_up_to(client):
+    for more in ({}, {"scope": "shared"}, {"scope": "own"}, {"kind": "spent"}, {"q": "card"}):
+        for category in ("Groceries", "Housing", "Salary"):
+            filters = {"category": category, **more}
+            for m in client.get("/api/v1/bookings/months", params={**filters, "count": 3}).json():
+                listed = client.get("/api/v1/bookings", params={**filters, "month": m["month"]}).json()["sum"]
+                assert round(m["own"] + m["shared"], 2) == listed
+    both = client.get("/api/v1/bookings/months", params={"category": "Groceries"}).json()
+    assert len(both) == 12 and any(m["own"] for m in both) and any(m["shared"] for m in both)

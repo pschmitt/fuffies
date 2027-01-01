@@ -8,7 +8,7 @@ BRANDS = {}
 for line in """
 amazon.com amazon amzn amz audible=audible.com
 apple.com apple itunes
-google.com google alphabet youtube=youtube.com
+google.com google alphabet youtube=youtube.com youtubepremium=youtube.com youtubemusic=youtube.com
 microsoft.com microsoft msft xbox=xbox.com linkedin=linkedin.com github=github.com
 netflix.com netflix
 spotify.com spotify
@@ -295,6 +295,57 @@ fairphone.com fairphone
 framework.com frameworkcomputer
 raspberrypi.com raspberrypi
 century21.fr century21
+archive.org internetarchive
+grundvers.de grundeigentumerversicherung
+kereis.com kereis cbpfrance
+lecrobag.de lecrobag
+immobilienscout24.de immobilienscout immoscout
+goflink.com flink
+blume2000.de blume2000
+schaefers-brot.de schaeferdeinbaecker
+steinecke.de steinecke
+billa.at billa
+budni.de budni
+envivas.de envivas
+wiener-feinbaecker.de wienerfeinbacker wienerfeinbaeckerei
+kamps.de kamps
+sumup.com sumup
+mucsarnok.hu mucsarnok
+libri.de libri
+viator.com viator
+tropical-islands.de tropicalisl
+gocardless.com gocardless
+whsmith.co.uk whsgermany
+uem-metz.fr uem
+cora.fr cora
+takeaway.com takeawaycom
+wasabi.com wasabitechnologi wasabitechnologies
+lepetitvapoteur.com lepetitvapoteur
+newrest.eu newrest
+numericable.fr numericable ncnumericable
+sanef.com sanef
+sushishop.fr sushishop
+nextbike.de nextbike
+post.lu posttelecom
+cactus.lu cactus
+bpce.fr bpceprevoyanc bpceprevoyance
+monoprix.fr monopstation
+7-eleven.com 7eleven
+oracle.com oracle
+digitalriver.com digitalriver
+arbeitsagentur.de bundesagenturfuerarbeit bundesagenturfurarbeit familienkasse
+costacoffee.com costacoffee
+selecta.com selecta
+banquepopulaire.fr bplorrainechampagne banquepopulaire
+lcl.fr assurancelcl
+iassure.com iassure
+nixos.org nixos
+softwareheritage.org softwareheritage
+hansainvest.com hansainvest
+supermarchesmatch.fr supermarchematch supermarchematc
+burton.com burton
+lebara.com lebara
+bahn.de dbvertriebg
 impots.gouv.fr directiongeneraledesfinance directiongeneraledesfinances dgfip
 thetrainline.com trainline thetrainline
 nabucasa.com nabucasa
@@ -311,10 +362,18 @@ vonovia.de vonovia
         BRANDS[name] = other or site
 
 PLAIN = frozenset("""
-action ah alternate bolt booking bosch canda coop cosmos db diba dm douglas dyson ergo free gls globus hermes hm
-huk ing jet jumbo mcdonald miles mvv nike norma nordsee orange otto penny picard proton rv saturn shell sixt spar
-spiegel steam strato subway total tesla thalia toom tui ups valve visa wise wolt zara zurich db bp obi bvg rossmann
-vivid alphabet thomann reichelt deichmann hornbach hugendubel leclerc bauhaus samsung disney
+action ah alphabet alternate bauhaus bolt booking bosch bp burton bvg cactus canda coop cora cosmos db
+deichmann diba disney dm douglas dyson ergo flink free globus gls hermes hm hornbach hugendubel huk ing jet
+jumbo kamps leclerc mcdonald miles mvv newrest nike nordsee norma obi orange otto penny picard proton reichelt
+rossmann rv samsung saturn selecta shell sixt spar spiegel steam strato subway tesla thalia thomann toom total
+tui ups valve viator visa vivid wise wolt zara zurich
+""".split())
+
+# Their logos reach the edge without a ground of their own, so the app leaves some room around them.
+TIGHT = frozenset("""
+1password.com adidas.com airbnb.com albertheijn.nl aldi.com apple.com backblaze.com binance.com bitcoin.org
+blablacar.com booking.com bp.com budni.de burgerking.com burton.com bvg.de cloudflare.com comdirect.de
+congstar.de conrad.de consorsbank.de costacoffee.com creditmutuel.fr google.com
 """.split())
 
 

@@ -490,6 +490,20 @@ class Views:
         return {"currency": currency, "name": name, "units": float(units),
                 "icon": self.book.account_icon(currency, name)}
 
+    def route(self, b):
+        """From where to where money moved between the user's accounts. One side is None while nobody lists it."""
+        if not b.own and b.kind != "transfer":
+            return None
+        ends = [max((a for a, n in b.effect.items() if n * sign > 0), key=lambda a: abs(b.effect[a]), default=None)
+                for sign in (-1, 1)]
+        if not any(ends):
+            return None
+        looks = [a and self.look(a) for a in ends]
+        banks = [a and (self.decided.accounts.get(a, {}).get("name") or spaced(a.split(":")[1])) for a in ends]
+        names = [k and k["title"] for k in looks] if banks[0] == banks[1] else banks
+        return {side: k and {"name": name, "icon": k["icon"]}
+                for side, k, name in zip(("from", "to"), looks, names, strict=True)}
+
     def as_json(self, b):
         category, counts = self.main_category(b), self.counts(b)
         # Only said where it is more than one thing: interest minus its tax, shares and their fee.
@@ -502,6 +516,7 @@ class Views:
             "category": category, "categoryName": self.category_name(category) if category else None,
             "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()},
+            **({"route": route} if (route := self.route(b)) else {}),
             **({"traded": traded} if (traded := self.traded(b)) else {}),
             **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
 
@@ -545,12 +560,26 @@ class Views:
         return len(word) > 2 and any(part.startswith(word) for s in b.splits
                                      for part in self.category_name(s.category).lower().split())
 
-    def search(self, *, offset=0, limit=60, **filters):
-        found, kind = list(self.find(**filters)), filters.get("kind")
+    def together(self, found, kind=None):
+        """What these bookings are in total. Money that only moved between accounts does not count."""
         if kind in (SPENT, EARNED):
-            sums = total(self.counts(b)[kind] for b in found) * (-1 if kind == SPENT else 1)
-        else:
-            sums = total(b.amount for b in found if b.kind != "transfer")
+            return total(self.counts(b)[kind] for b in found) * (-1 if kind == SPENT else 1)
+        return total(b.amount for b in found if b.kind != "transfer")
+
+    def trend(self, count, **filters):
+        """The total of a search month by month, own and shared money apart."""
+        out, kind = [], filters.get("kind")
+        for back in range(count - 1, -1, -1):
+            month = shift(self.month, -back)
+            found = list(self.find(**{**filters, "month": month}))
+            own, joint = ([b for b in found if b.shared is side] for side in (False, True))
+            out.append({"month": month, "own": euro(self.together(own, kind)),
+                        "shared": euro(self.together(joint, kind))})
+        return out
+
+    def search(self, *, offset=0, limit=60, **filters):
+        found = list(self.find(**filters))
+        sums = self.together(found, filters.get("kind"))
         return {"bookings": [self.as_json(b) for b in found[offset:offset + limit]], "total": len(found),
                 "sum": euro(sums),
                 "next": offset + limit if len(found) > offset + limit else None}

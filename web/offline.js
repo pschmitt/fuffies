@@ -1,6 +1,6 @@
 // Works without the server: a copy of the figures on this device, and changes that wait.
 // The server counts as away when it does not answer, also while the device has a network.
-import { BASE, call, count, h, local, SignedOut } from './lib.js';
+import { BASE, call, count, h, local, shift, SignedOut } from './lib.js';
 import { Schedule } from './loan.js';
 import { app, toast } from './ui.js';
 
@@ -80,6 +80,13 @@ local.read = async (path) => {
   }
   if (pathname === '/wealth') return c.wealth.filter((m) => m.month >= (q.get('month') || ''));
   if (pathname === '/bookings') return search(c, q);
+  if (pathname === '/bookings/months') {
+    return Array.from({ length: Number(q.get('count') || 12) }, (_, n, size = Number(q.get('count') || 12)) => {
+      const month = shift(c.month, n + 1 - size);
+      const [own, shared] = ['own', 'shared'].map((scope) => { if (q.get('scope') && q.get('scope') !== scope) return 0; const one = new URLSearchParams(q); one.set('month', month); one.set('scope', scope); return search(c, one).sum; });
+      return { month, own, shared };
+    });
+  }
   if (pathname.startsWith('/bookings/')) {
     const b = c.bookings.find((one) => one.id === decodeURIComponent(pathname.slice(10)));
     const accountList = b?.accounts.map((id) => { const a = c.accounts.find((one) => one.id === id); return { id, title: a?.title || id, icon: a?.icon }; });

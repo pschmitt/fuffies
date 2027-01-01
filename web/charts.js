@@ -33,16 +33,26 @@ export const table = (caption, head, rows) => h('details', null,
     h('tbody', null, rows.map(([first, ...rest]) => h('tr', null, h('th', { scope: 'row' }, first), rest.map((cell) => h('td', null, cell)))))));
 
 /** Money in and out per month; a tap opens the month. */
-export function monthsChart(width, months, current, open, { only, height = 210 } = {}) {
-  const left = 40; const all = { income: ['In', 'Money in', 'var(--in)'], spent: ['Out', 'Money out', 'var(--out)'] };
-  const shown = only ? [only] : ['income', 'spent']; const base = height - 24;
-  const ticks = steps(Math.max(...months.flatMap((m) => shown.map((k) => m[k])), 1));
+export function monthsChart(width, months, current, open, { only, stack, height = 210 } = {}) {
+  const left = 40; const all = stack || { income: ['In', 'Money in', 'var(--in)'], spent: ['Out', 'Money out', 'var(--out)'] };
+  const shown = stack ? Object.keys(stack).filter((k) => months.some((m) => m[k] > 0)) : only ? [only] : ['income', 'spent']; const base = height - 24;
+  const ticks = steps(Math.max(...months.flatMap((m) => (stack ? shown.reduce((sum, k) => sum + Math.max(m[k], 0), 0) : shown.map((k) => m[k]))), 1)); const wide = only || stack;
   const y = (value) => base - (Math.max(value, 0) / ticks.at(-1)) * (base - 10);
   const slot = (width - left) / months.length;
-  const bar = Math.min(only ? 24 : 14, slot * (only ? 0.6 : 0.32));
+  const bar = Math.min(wide ? 24 : 14, slot * (wide ? 0.6 : 0.32));
   const column = (x, value, color, index) => {
     const top = Math.min(y(value), base - 1); const r = Math.min(4, base - top, bar / 2);
     return s('path', { class: 'column', '--i': index, fill: color, d: `M${x} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}Z` });
+  };
+  /** One on top of the other, with a gap between them; the top one has the round corners. */
+  const pile = (x, m, index) => {
+    const parts = shown.filter((k) => m[k] > 0); let low = 0;
+    return parts.map((k, n) => {
+      const from = low; low += m[k];
+      if (n === parts.length - 1 && !from) return column(x, m[k], all[k][2], index);
+      const top = y(low); const foot = y(from) - (from ? 2 : 0);
+      return s('rect', { class: 'column', '--i': index, fill: all[k][2], x, y: top, width: bar, height: Math.max(foot - top, 1), rx: n === parts.length - 1 ? 3 : 0 });
+    });
   };
   const box = h('div', { class: 'chart' });
   const label = tip(box);
@@ -53,9 +63,9 @@ export function monthsChart(width, months, current, open, { only, height = 210 }
     ]),
     months.map((m, index) => {
       const x = left + slot * index; const middle = x + slot / 2;
-      const show = () => label.show(middle, [h('b', null, monthName(m.month)), ...shown.map((k) => h('div', null, only ? euros(m[k]) : `${all[k][0]} ${euros(m[k])}`))]);
+      const show = () => label.show(middle, [h('b', null, monthName(m.month)), ...shown.map((k) => h('div', null, shown.length < 2 ? euros(m[k]) : `${all[k][0]} ${euros(m[k])}`)), stack && shown.length > 1 && h('div', null, `Total ${euros(shown.reduce((sum, k) => sum + m[k], 0))}`)].filter(Boolean));
       return [
-        shown.map((k, n) => m[k] > 0 && column(only ? middle - bar / 2 : middle + (n ? 1 : -bar - 1), m[k], all[k][2], index)),
+        stack ? pile(middle - bar / 2, m, index) : shown.map((k, n) => m[k] > 0 && column(only ? middle - bar / 2 : middle + (n ? 1 : -bar - 1), m[k], all[k][2], index)),
         (slot > 30 || index % 2 === months.length % 2 - 1 + (months.length % 2 ? 0 : 2)) && s('text', { x: middle, y: height - 6, 'text-anchor': 'middle', class: m.month === current ? 'now' : '' }, monthShort(m.month)),
         s('rect', {
           class: 'hit', x, y: 0, width: slot, height, rx: 8, tabindex: 0, role: 'link',
@@ -65,7 +75,7 @@ export function monthsChart(width, months, current, open, { only, height = 210 }
         }),
       ];
     })));
-  return h('figure', null, !only && key(shown.map((k) => all[k].slice(1))), box,
+  return h('figure', null, shown.length > 1 && key(shown.map((k) => all[k].slice(1))), box,
     table('Money per month', ['Month', ...shown.map((k) => all[k][0])], months.map((m) => [monthYear(m.month), ...shown.map((k) => euros(m[k]))])));
 }
 

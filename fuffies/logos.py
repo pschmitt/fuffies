@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-from .brands import brand
+from .brands import TIGHT, brand
 from .contacts import fold
 from .ledger import spaced
 from .names import by_bank, payment_kind, plain_name
@@ -100,8 +100,9 @@ def lookup(name):
 def famous(name):
     """The website of a company that everybody knows, without asking anybody."""
     words = fold(query(name)).split() or fold(without_prefix(name)).split()
-    site = brand(words) or brand(fold(without_prefix(name)).split())  # the second for "Century 21"
-    if site is None and COMPANY.search(name):  # "Otto GmbH" is the shop, "Otto Example" is not
+    product = brand(fold(name.partition("*")[2]).split())  # "GOOGLE *YouTube" is YouTube
+    site = product or brand(words) or brand(fold(without_prefix(name)).split())  # the second for "Century 21"
+    if site is None and (COMPANY.search(name) or payment_kind(name) == "bought"):  # "Otto GmbH", not "Otto Example"
         site = brand(words[:1])
     return site
 
@@ -203,18 +204,19 @@ class Logos:
         return "https://img.logo.dev" if self.key else "https://cdn.brandfetch.io" if self.brandfetch else ""
 
     def url(self, domain):
+        room = "#room" if domain in TIGHT else ""  # stays in the browser
         # A missing logo is an error on purpose: then the app shows the letters it draws itself.
         if self.key:
             more = urlencode({"token": self.key, "size": SIZE, "format": "png", "retina": "true", "fallback": "404"})
-            return f"https://img.logo.dev/{quote(domain)}?{more}"
+            return f"https://img.logo.dev/{quote(domain)}?{more}{room}"
         if self.brandfetch:
             return (f"https://cdn.brandfetch.io/domain/{quote(domain)}/w/{SIZE}/h/{SIZE}/fallback/404/icon.png?"
-                    f"{urlencode({'c': self.brandfetch})}")
+                    f"{urlencode({'c': self.brandfetch})}{room}")
         return None
 
     def known(self, name):
         domain, key = lookup(name)
-        return domain or self.found.get(key, (None,))[0] or famous(name)
+        return domain or famous(name) or self.found.get(key, (None,))[0]  # what is known beats what was found
 
     def open(self, views):
         """Names worth a search now: accounts, coins and shares, then what was booked lately, then often."""

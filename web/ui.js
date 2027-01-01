@@ -97,10 +97,17 @@ export const KINDS = {
   transfer: 'Transfer between your accounts', shared: 'To shared account', invest: 'Invested', unmatched: 'Unknown counterparty', opening: 'Opening balance',
 };
 
+/** LCL → BoursoBank, with their logos. */
+function way({ from, to }) {
+  const end = (one) => [icon(one.name, one.icon, 'tiny'), one.name];
+  const parts = from && to ? [...end(from), h('span', { role: 'img', 'aria-label': 'to' }, ' → '), ...end(to)] : from ? ['From ', ...end(from)] : ['To ', ...end(to)];
+  return h('span', { class: 'way' }, parts);
+}
+
 export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
   const title = b.traded?.name || b.payee;
-  const what = b.traded ? trade(b.traded) : b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
+  const what = b.route ? way(b.route) : b.traded ? trade(b.traded) : b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
   const extra = b.counts && (b.counts.spent && !['expense', 'shared'].includes(b.kind) ? 'spent' : 'earned');
   const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
     icon(title, b.traded ? b.traded.icon : b.icon),

@@ -13,7 +13,8 @@ from fuffies.names import by_bank, payment_kind, plain_name
     ("VIR RECU 1234567890S DE: ROBIN EXAMPLE MOTIF: RENT", "ROBIN EXAMPLE"),
     ("PRELEVEMENT EUROPEEN 1234567890 DE: City Gym ID: XX00", "City Gym"),
     ("Lastschrift Einzug CORNER MARKET EC 12345678 99", "CORNER MARKET"),
-    ("PRET IMMOBILIER ECH 05/12/26", "PRET IMMOBILIER"),
+    ("PRET IMMOBILIER ECH 05/12/26", "PRET IMMOBILIER"), ("VISA 1234 CORNER MARKET", "CORNER MARKET"),
+    ("VISA PAYPAL *CORNER", "PAYPAL *CORNER"),
     # Nothing would be left, or it is no such prefix.
     ("VIR SEPA 123", "VIR SEPA 123"), ("VIR LOYER", "VIR LOYER"),
     ("Virement interne depuis Livret", "Virement interne depuis Livret"),
@@ -25,6 +26,10 @@ def test_plain_names(name, plain):
 def test_logos_see_the_plain_name():
     assert famous("VIR SEPA CENTURY 21 PINEWOOD") == "century21.fr"
     assert famous("Century Cinema") is None
+    assert famous("GOOGLE *YouTubePremium") == "youtube.com" and famous("GOOGLE *Something") == "google.com"
+    assert famous("Telefonica Germany GmbH + Co. OHG") == "o2online.de"
+    # A first name alone says little, unless it was paid by card.
+    assert famous("VISA PENNY PINEWOOD") and famous("Penny Example") is None
 
 
 @pytest.mark.parametrize("name, kind, person", [

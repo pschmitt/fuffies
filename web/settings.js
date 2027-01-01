@@ -1,5 +1,6 @@
 import { icons } from './art.js';
 import { pictureField } from './contacts.js';
+import { setMe } from './icon.js';
 import { Away, call, count, h, local } from './lib.js';
 import { choose, copied, possible, wanted } from './offline.js';
 import { app, attempt, field, figureField, glyph, once, problem, sheet, toast } from './ui.js';
@@ -78,6 +79,7 @@ export async function openSettings(categories = () => call('/categories')) {
       }))),
     access(tokens),
     !me.ingress && h('div', { class: 'buttons' }, h('button', { class: 'plain', onclick: async () => {
+      setMe(null);
       try { await call('/logout', { method: 'POST' }); } catch { /* signed out already */ }
       await local.forget?.(true);
       await self.caches?.delete('shared');

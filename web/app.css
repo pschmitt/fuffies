@@ -227,7 +227,7 @@ button.row:hover { background: var(--sunk); }
 .row .who { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sum { font-weight: 650; text-align: right; }
 .row .sum.plus { color: var(--emerald); }
-.row .what { font-size: .875rem; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .what { grid-column: 2 / -1; font-size: .875rem; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .open { color: var(--ink); text-decoration: underline; text-decoration-color: var(--out); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .find { position: relative; }
 .find input {
@@ -355,10 +355,12 @@ main[aria-busy="true"]:empty::before { content: "Loading"; display: block; paddi
 .mark svg { width: 58%; height: 58%; }
 .mark.full { background: #fff; color: transparent; }
 .mark.full img { opacity: 1; }
+.mark.room img { inset: 14%; width: 72%; height: 72%; }
 .mark.coin { border-radius: 50%; }
 .mark.coin.full { background: none; }
 .mark.large { width: 46px; height: 46px; border-radius: 12px; }
 .mark.big { width: 56px; height: 56px; border-radius: 14px; font-size: 1.125rem; }
+.mark.tiny { width: 18px; height: 18px; border-radius: 5px; font-size: .5rem; display: inline-grid; vertical-align: middle; position: relative; top: -1px; margin-right: 5px; }
 .mark.round { border-radius: 50%; }
 .mark.round img { object-fit: cover; }
 .icon .mark { width: 32px; height: 32px; font-size: .75rem; }
