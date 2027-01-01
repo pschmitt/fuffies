@@ -297,6 +297,7 @@ async function showBookings(params, mine) {
     bar.replaceChildren(...[
       month && chip(monthName(month), true, () => change('month')),
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
+      params.get('kind') && chip({ income: 'Income', earned: 'Income', expense: 'Spent', spent: 'Spent', shared: 'To shared account', invest: 'Invested', transfer: 'Transfers' }[params.get('kind')] || params.get('kind'), true, () => change('kind')),
       account && chip(titles.account || 'Account', true, () => change('account')),
       params.get('contact') && chip(titles.contact || 'Contact', true, () => change('contact')),
       chip('Uncategorized', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),

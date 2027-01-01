@@ -82,7 +82,8 @@ def document(base, shared_category):
             "/bookings": path(
                 "Search transactions, newest first", month, query("q", about="words or an amount"),
                 query("category", about=f"category id; {shared_category} for payments to the shared account"),
-                query("account"), query("scope", about="own or shared"), query("kind"),
+                query("account"), query("scope", about="own or shared"),
+                query("kind", about="expense, income, shared, invest, transfer, or all that counts as spent or earned"),
                 query("contact", "integer", "id of a contact"),
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),

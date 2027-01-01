@@ -87,7 +87,8 @@ export function figureField({ value, read = amountOf, min = 0, max = Infinity, o
 /** A small drawing in front of words. */
 export const glyph = (drawn, more = '') => h('span', { class: `glyph ${more}`, art: drawn });
 export const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint && h('span', { class: 'small quiet' }, hint));
-export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value]) => h('div', null, h('dt', null, name), h('dd', null, euros(value)))));
+export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value, href]) => h('div', null, h('dt', null, name),
+  h('dd', null, href ? h('a', { href, 'aria-label': `${name}: ${euros(value)}. View transactions` }, euros(value)) : euros(value)))));
 /** The figure of a screen, small enough for its digits to fit. */
 export const big = (value, more = '') => { const text = euros(value); return h('strong', { class: `wide ${more}`, '--n': text.length }, text); };
 export const head = (title, ...more) => h('header', null, h('h2', null, title), ...more);
@@ -99,11 +100,12 @@ export const KINDS = {
 export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
   const what = b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
+  const extra = b.counts && (b.counts.spent && !['expense', 'shared'].includes(b.kind) ? 'spent' : 'earned');
   const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
     icon(b.payee, b.icon),
     h('span', { class: 'who' }, b.payee),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
-    h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, b.shared && ', shared', b.pending && ', pending'));
+    h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, extra && `, including ${cents(Math.abs(b.counts[extra]))} of ${extra === 'spent' ? 'costs' : 'income'}`, b.shared && ', shared', b.pending && ', pending'));
   node.says = JSON.stringify(b);
   return node;
 }

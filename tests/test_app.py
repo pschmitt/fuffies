@@ -176,3 +176,15 @@ def test_refuses_a_foreign_signature_state_and_host(client, provider):
     provider.sign_with = None
     assert sign_in(client, provider, state="forged").headers["location"] == "/?signin=failed"
     assert client.get("/auth/login", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_the_figures_of_a_month_open_their_bookings(client):
+    for month in [m["month"] for m in client.get("/api/v1/months?count=6").json()]:
+        found = client.get(f"/api/v1/summary?month={month}").json()
+        for scope, kind, figure in (("own", "earned", found["income"]), ("own", "spent", -found["spent"]),
+                                    ("own", "invest", -found["invested"]),
+                                    ("own", "shared", -found["shared"]["youPaidIn"]),
+                                    ("shared", "spent", -found["shared"]["spent"]),
+                                    ("shared", "earned", found["shared"]["othersPaidIn"])):
+            listed = client.get(f"/api/v1/bookings?month={month}&scope={scope}&kind={kind}").json()
+            assert listed["sum"] == figure, (month, scope, kind)

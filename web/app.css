@@ -147,7 +147,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 8px var(--gap) calc(104px + e
 .left span { font-size: 1.125rem; font-weight: 600; }
 .fifty .left { padding: 0 20px 12px; }
 .fifty .left strong { font-size: min(clamp(3.25rem, 14vw, 5rem), calc(66cqi / (var(--n, 6) * .7))); }
-.fifty .left span { flex-basis: 100%; font-size: min(1.125rem, 4.4vw); }
+.fifty .left span { flex-basis: 100%; max-width: 84%; font-size: min(1.125rem, 4.4vw); }
+@media (min-width: 560px) { .fifty .left span { max-width: 56%; } }
 .fifty .left .fuffies { font-size: 1rem; font-weight: 500; }
 main > section .left { margin: 8px 0 20px; }
 .days { display: flex; gap: 3px; height: 16px; }
@@ -156,6 +157,10 @@ main > section .left { margin: 8px 0 20px; }
 .facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-top: 16px; }
 .facts dt { font-size: .875rem; color: var(--quiet); }
 .facts dd { font-weight: 700; font-size: 1.125rem; }
+.facts > div { position: relative; }
+.facts a { text-decoration: underline; text-decoration-color: var(--out); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.facts a::after { content: ""; position: absolute; inset: -6px -10px; border-radius: 10px; }
+.facts a:hover::after { background: color-mix(in srgb, currentColor 8%, transparent); }
 .pace { margin-top: 12px; }
 .changes { display: grid; gap: 8px; margin-top: 12px; }
 .changes > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }

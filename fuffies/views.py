@@ -20,6 +20,7 @@ from .sources.prices import coin_name
 
 NOTE = 50
 SHARED_CATEGORY = "SharedAccount"
+SPENT, EARNED = "spent", "earned"  # filters: all that counts, like the fee in a purchase of shares
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
           "december")
 
@@ -457,15 +458,25 @@ class Views:
     def is_open(b):
         return b.kind in ("expense", "income") and any(s.category == UNCATEGORISED for s in b.splits)
 
+    @staticmethod
+    def counts(b):
+        """How much of a booking is spending and how much income."""
+        spent = total(s.amount for s in b.splits if s.kind != "income") - (b.amount if b.kind == "shared" else ZERO)
+        return {SPENT: spent, EARNED: total(s.amount for s in b.splits if s.kind == "income")}
+
     def as_json(self, b):
-        category = self.main_category(b)
+        category, counts = self.main_category(b), self.counts(b)
+        # Only said where it is more than one thing: interest minus its tax, shares and their fee.
+        mixed = (counts[SPENT] if b.kind not in ("expense", "shared") else ZERO) or (
+            counts[EARNED] if b.kind != "income" else ZERO)
         return {
             "id": b.id, "date": b.day.isoformat(), **self.who(b), "note": b.note,
             "kind": b.kind, "amount": euro(b.amount), "shared": b.shared, "accounts": b.accounts,
             "amounts": {a: euro(n) for a, n in b.effect.items()},
             "category": category, "categoryName": self.category_name(category) if category else None,
             "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
-            "units": {c: float(n) for c, n in b.units.items()}}
+            "units": {c: float(n) for c, n in b.units.items()},
+            **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
 
     def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,
              contact=None):
@@ -473,7 +484,7 @@ class Views:
         for b in self.by_month.get(month, ()) if month else self.bookings:
             if scope and b.shared != (scope == "shared"):
                 continue
-            if kind and b.kind != kind:
+            if kind and not (self.counts(b)[kind] if kind in (SPENT, EARNED) else b.kind == kind):
                 continue
             who = self.contacts.get(b.id)
             if contact is not None and (who is None or who["id"] != contact):
@@ -507,9 +518,13 @@ class Views:
                                      for part in self.category_name(s.category).lower().split())
 
     def search(self, *, offset=0, limit=60, **filters):
-        found = list(self.find(**filters))
+        found, kind = list(self.find(**filters)), filters.get("kind")
+        if kind in (SPENT, EARNED):
+            sums = total(self.counts(b)[kind] for b in found) * (-1 if kind == SPENT else 1)
+        else:
+            sums = total(b.amount for b in found if b.kind != "transfer")
         return {"bookings": [self.as_json(b) for b in found[offset:offset + limit]], "total": len(found),
-                "sum": euro(total(b.amount for b in found if b.kind != "transfer")),
+                "sum": euro(sums),
                 "next": offset + limit if len(found) > offset + limit else None}
 
     def copy(self, months=24):

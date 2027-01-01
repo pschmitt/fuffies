@@ -45,13 +45,17 @@ function means(word, b, parts, titles) {
   return word.length > 2 && parts.some((id) => titles[id]?.some((part) => part.startsWith(word)));
 }
 
+/** How much of a booking is spending or income: cents. */
+const COUNTS = { spent: ['expense', 'shared'], earned: ['income'] };
+const counted = (b, kind) => Math.round((b.counts ? b.counts[kind] : COUNTS[kind].includes(b.kind) ? Math.abs(b.amount) * (b.amount < 0 === (kind === 'spent') ? 1 : -1) : 0) * 100);
+
 function search(c, q) {
   const words = (q.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const [month, account, scope, kind, category, contact] = ['month', 'account', 'scope', 'kind', 'category', 'contact'].map((key) => q.get(key));
   const titles = Object.fromEntries([...c.categories.expense, ...c.categories.income].map((one) => [one.id, one.name.toLowerCase().split(/\s+/)]));
   const found = c.bookings.map(changed).filter((b) => {
     const parts = b.parts || [b.category];
-    if ((month && !b.date.startsWith(month)) || (scope && b.shared !== (scope === 'shared')) || (kind && b.kind !== kind)) return false;
+    if ((month && !b.date.startsWith(month)) || (scope && b.shared !== (scope === 'shared')) || (kind && !(kind in COUNTS ? counted(b, kind) : b.kind === kind))) return false;
     if (account && !b.accounts.includes(account)) return false;
     if (contact && b.contact !== Number(contact)) return false;
     if (q.get('open') === '1' && !(['expense', 'income'].includes(b.kind) && parts.includes('Uncategorized'))) return false;
@@ -61,7 +65,7 @@ function search(c, q) {
     return words.every((word) => hay.includes(word) || means(word, b, parts, titles));
   });
   const offset = Number(q.get('offset') || 0); const limit = Number(q.get('limit') || 60);
-  const cents = found.reduce((sum, b) => sum + (b.kind === 'transfer' ? 0 : Math.round(b.amount * 100)), 0);
+  const cents = found.reduce((sum, b) => sum + (kind in COUNTS ? counted(b, kind) * (kind === 'spent' ? -1 : 1) : b.kind === 'transfer' ? 0 : Math.round(b.amount * 100)), 0);
   return { bookings: found.slice(offset, offset + limit), total: found.length, sum: cents / 100, next: found.length > offset + limit ? offset + limit : null };
 }
 

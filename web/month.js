@@ -43,6 +43,7 @@ export function monthView({ summary: sum, months, recent, own }) {
   const over = sum.left < 0;
   const month = (by) => { const target = shift(sum.month, by); return target === sum.today.slice(0, 7) ? '/' : `/?month=${target}`; };
   const latest = sum.month >= sum.today.slice(0, 7);
+  const list = (what, scope = 'own') => `/bookings?month=${sum.month}&scope=${scope}&${what}`;
   const chart = h('div', { class: 'draw' });
   const view = h('div', { class: 'pair' },
     h('div', null,
@@ -54,14 +55,14 @@ export function monthView({ summary: sum, months, recent, own }) {
             h('h1', null, monthName(sum.month)),
             h('button', { class: 'icon', 'aria-label': 'Next month', art: icons.next, disabled: latest, onclick: () => app.go(month(1)) })),
           h('p', { class: 'left' },
-            big(Math.abs(sum.left)),
-            h('span', null, `${over ? { set: 'over your budget of', usual: 'over your usual income of', income: 'more than this month’s income' }[sum.allowanceSource]
+            big(sum.left),
+            h('span', null, `${over ? { set: 'You spent more than your budget of', usual: 'You spent more than your usual income of', income: 'You spent more than this month’s income' }[sum.allowanceSource]
               : { set: 'left of your budget of', usual: 'left of your usual income of', income: 'left of this month’s income' }[sum.allowanceSource]}${
               sum.allowanceSource === 'income' ? '' : ` ${euros(sum.allowance)}`}`),
             !over && h('span', { class: 'fuffies' }, count(Math.round(sum.left / sum.note), 'fuffi', 'fuffies'))),
           h('div', { class: 'days', role: 'img', 'aria-label': `Day ${sum.day} of ${sum.days}` },
             Array.from({ length: sum.days }, (_, index) => h('i', { class: index < sum.day ? 'past' : null })))),
-        facts([['Income', sum.income], ['Spent', sum.spent], ['Invested', sum.invested]]),
+        facts([['Income', sum.income, list('kind=earned')], ['Spent', sum.spent, list('kind=spent')], ['Invested', sum.invested, list('kind=invest')]]),
         bare ? h('p', { class: 'pace' }, 'No transactions yet. ', h('a', { href: '/sources' }, 'Connect a bank or upload a statement'), ' to get started.') : forecast(sum)),
       h('section', { class: 'at-latest' },
         head('Recent transactions', h('a', { class: 'more', href: `/bookings?month=${sum.month}` }, 'View all')),
@@ -71,7 +72,7 @@ export function monthView({ summary: sum, months, recent, own }) {
       sum.shared && h('section', { class: 'shared at-shared' },
         h('h2', null, 'Shared account'),
         h('p', { class: 'big wide' }, euros(sum.shared.balance)),
-        facts([['Spent', sum.shared.spent], ['You paid in', sum.shared.youPaidIn], ['Others paid in', sum.shared.othersPaidIn]]),
+        facts([['Spent', sum.shared.spent, list('kind=spent', 'shared')], ['You paid in', sum.shared.youPaidIn, list('kind=shared')], ['Others paid in', sum.shared.othersPaidIn, list('kind=earned', 'shared')]]),
         h('a', { class: 'more', href: `/bookings?month=${sum.month}&scope=shared` }, 'View transactions')),
       own >= sum.note && h('section', { class: 'at-pile' }, head('Your net worth in fuffies', h('a', { class: 'more', href: '/wealth' }, euros(own))), pile(own, sum.note)),
       h('section', { class: 'at-year' }, head('Last 12 months'), chart)));
