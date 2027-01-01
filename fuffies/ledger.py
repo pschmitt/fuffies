@@ -56,6 +56,7 @@ class Booking:
     units: dict[str, Decimal] = field(default_factory=dict)  # coins and shares that moved
     effect: dict[str, Decimal] = field(default_factory=dict)  # account -> euros
     iban: str = ""  # of the other side, if anybody said it
+    own: bool = False  # between the user's accounts, though the other one is not known yet
 
 
 def humanise(name):

@@ -458,7 +458,7 @@ class Views:
             "kind": b.kind, "amount": euro(b.amount), "shared": b.shared, "accounts": b.accounts,
             "amounts": {a: euro(n) for a, n in b.effect.items()},
             "category": category, "categoryName": self.category_name(category) if category else None,
-            "changed": self.origin.get(b.id), "pending": b.pending, "was": self.names_of(b)[1:],
+            "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()}}
 
     def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,

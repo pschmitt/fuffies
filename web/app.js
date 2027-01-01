@@ -349,6 +349,7 @@ const openBooking = once(async (id) => {
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), b.note !== b.payee && b.note),
     b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
+    b.own && h('p', { class: 'small quiet' }, 'A transfer between your accounts. The other account hasn’t listed it yet.'),
     h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
     h('p', { class: 'sheet-links' },
       b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Create contact'),

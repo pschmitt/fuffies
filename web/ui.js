@@ -98,7 +98,7 @@ export const KINDS = {
 
 export function row(b, withDay) {
   const open = b.category === 'Uncategorized';
-  const what = b.categoryName && !open ? b.categoryName : KINDS[b.kind];
+  const what = b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
   const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
     icon(b.payee, b.icon),
     h('span', { class: 'who' }, b.payee),

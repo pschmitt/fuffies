@@ -179,9 +179,23 @@ def test_money_from_oneself_is_no_income(feed, tmp_path):
             file.write(f'\n{day(n)} * "Ida Example" "Savings"\n  {SAVINGS}  -5.00 EUR\n  {ACCOUNT}  5.00 EUR\n')
     ledger = Ledger(path)
     take(feed, [Row(day(9), Decimal("700.00"), "Ida Example")])
-    assert [(b.kind, b.splits) for b in feed.overlay(ledger, TODAY).live.bookings] == [("unmatched", [])]
+    assert [(b.kind, b.own, b.splits) for b in feed.overlay(ledger, TODAY).live.bookings] == [("unmatched", True, [])]
     take(feed, [Row(day(8), Decimal("-700.00"), "Ida Example", iban=IBAN)], key=OTHER, account=SAVINGS)
     assert [b.kind for b in feed.overlay(ledger, TODAY).live.bookings] == ["transfer"]
+
+
+@pytest.mark.parametrize(("name", "kinds"), [("Ida Example", ["transfer"]), ("Market", ["expense", "unmatched"])])
+def test_two_sides_that_only_name_the_user(feed, tmp_path, name, kinds):
+    ledger_of(tmp_path, [])
+    path = tmp_path / "main.beancount"
+    with path.open("a") as file:
+        for n in range(3):
+            file.write(f'\n{day(n)} * "Ida Example" "Savings"\n  {SAVINGS}  -5.00 EUR\n  {ACCOUNT}  5.00 EUR\n')
+    take(feed, [Row(day(9), Decimal("700.00"), "Ida Example")])
+    take(feed, [Row(day(8), Decimal("-700.00"), name)], key=OTHER, account=SAVINGS)
+    found = feed.overlay(Ledger(path), TODAY).live.bookings
+    assert sorted(b.kind for b in found) == kinds
+    assert sum(n for b in found for n in b.effect.values()) == 0
 
 
 def test_cash_that_became_coins_or_came_from_another_account(feed, tmp_path):

@@ -444,6 +444,10 @@ class Feed:
         """Rows as bookings; two sides of one transfer become one."""
         usual, own = habits(ledger), own_names(ledger)
         out, used = [], set()
+
+        def mine(row):
+            return row.became == OWN or payee_key(row.payee) in own
+
         for account, row in fresh:
             if id(row) in used:
                 continue
@@ -464,6 +468,11 @@ class Feed:
                 twin_of = next(((a, r) for a, r in fresh if a != account and id(r) not in used and r.id not in settled
                                 and r.amount == -row.amount and abs((r.day - row.day).days) <= NEAR
                                 and known.get(r.iban) == account), None)
+                if twin_of is None and mine(row):
+                    # Neither side gives an IBAN, but both name the user.
+                    twin_of = next(((a, r) for a, r in fresh if a != account and id(r) not in used
+                                    and r.id not in settled and r.amount == -row.amount and mine(r)
+                                    and abs((r.day - row.day).days) <= NEAR), None)
                 if twin_of:
                     other, twin = twin_of
             used.add(id(row))
@@ -521,7 +530,7 @@ class Feed:
         out, funds = [], {i for i, b in here.items() if b.amount > 0 and not b.payee}
         for b in bookings:
             if b.id in funds:
-                b = replace(b, kind="unmatched", splits=[])
+                b = replace(b, kind="unmatched", own=True, splits=[])
             elif b.id in here and not b.payee and b.amount < 0 and foreign.get(b.day):
                 b = replace(b, payee=foreign[b.day])
             if b.id not in hidden:
@@ -572,8 +581,8 @@ class Feed:
             return Booking(kind="invest", amount=row.amount, shared=shared, accounts=[account, *held[:1]],
                            effect=effect, **common)
         if row.became == OWN or payee_key(row.payee) in own:
-            return Booking(kind="unmatched", amount=row.amount, shared=shared, accounts=[account], effect=effect,
-                           **common)
+            return Booking(kind="unmatched", own=True, amount=row.amount, shared=shared, accounts=[account],
+                           effect=effect, **common)
         kind = "income" if row.amount > 0 else "expense"
         category = usual.get((kind, shared, payee_key(row.payee)), UNCATEGORISED)
         return Booking(kind=kind, amount=row.amount, shared=shared, accounts=[account], effect=effect,
