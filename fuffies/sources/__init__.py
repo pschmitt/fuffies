@@ -81,6 +81,10 @@ class Failed(Exception):
     soon = None  # minutes until the next try, if that is before the usual time
 
 
+class NotStatement(Failed):
+    """The document could be read, but it is something else: an invoice, a letter."""
+
+
 class Busy(Failed):
     """Nothing is wrong, there was just no room for it at the moment."""
 

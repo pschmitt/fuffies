@@ -15,7 +15,7 @@ from itertools import pairwise
 import httpx
 
 from .pay import clean_iban
-from .sources import Failed, Row, Statement
+from .sources import Failed, NotStatement, Row, Statement
 
 LONGEST = 400_000  # characters of text
 MOST_ROWS = 5000
@@ -202,7 +202,7 @@ def check(answer, text):
     if not isinstance(listed, list) or not all(isinstance(s, dict) for s in listed):
         raise Wrong("“statements” must be a list of objects")
     if not listed:
-        raise Failed("this document is not an account statement")
+        raise NotStatement("this document is not an account statement")
     digits = re.sub(r"[^0-9A-Z]", "", text.upper()) if text is not None else None
     out = [statement(s, digits) for s in listed]
     if text is not None and (strange := misdated([r for s in out for r in s.rows], text)):

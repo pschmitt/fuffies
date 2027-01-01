@@ -22,7 +22,7 @@ from xml.parsers import expat
 
 from .pages import read_pages
 from .pay import clean_iban
-from .sources import Failed, Found, Row, Statement
+from .sources import Failed, Found, NotStatement, Row, Statement
 
 log = logging.getLogger(__name__)
 LARGEST = 25 * 1024 * 1024
@@ -1052,7 +1052,7 @@ class Shelf:
         except NoReader as error:
             self.kept[digest] = {"waits": WAITS, "statements": []}
             return str(error)
-        except NoBookings:  # nobody asked for this file just now, so there is nothing to tell
+        except (NoBookings, NotStatement):  # nobody asked for this file just now, so there is nothing to tell
             self.kept[digest] = {"statements": []}
             return ""
         except Failed as error:

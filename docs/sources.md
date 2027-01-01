@@ -56,7 +56,9 @@ For the rest, such as scans, you can name an AI: any server with an
 OpenAI-compatible API, also one on your own machine. It gets the full text or
 pictures of the pages, and its answer has to pass the same test. The dates are
 checked too: against the text of the document, or, for a scan, by their order.
-Without an AI, these files wait and the source says how many there are.
+Without an AI, these files wait and the source says how many there are. What the
+AI finds to be something else, such as an invoice, is left out without a message,
+unless you added the file yourself.
 
 ## Watched folders
 

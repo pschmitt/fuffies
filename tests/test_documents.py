@@ -568,6 +568,14 @@ def test_a_long_run_ends_early_and_keeps_what_it_read(tmp_path, monkeypatch):
     assert "will be read" not in found.note and not model.answers
 
 
+def test_an_invoice_between_the_statements_is_not_an_error(tmp_path):
+    put(tmp_path / "invoice.pdf", pdf(LINES))
+    model = Model('{"statements": []}')
+    found, memory = look(tmp_path, {}, reader=model.reader())
+    assert found.statements == [] and found.note == ""
+    assert look(tmp_path, memory, reader=model.reader())[0].note == "" and not model.answers  # asked only once
+
+
 def test_a_document_that_takes_too_long_does_not_stop_the_others(tmp_path):
     put(tmp_path / "a.pdf", pdf(LINES))
     model = Model(httpx.ReadTimeout("slow"), "yes")
