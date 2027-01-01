@@ -302,9 +302,7 @@ async def settings(request):
         if "countProperty" in data:
             store.set_setting("countProperty", "1" if data["countProperty"] is True else None)
     value = store.setting("allowance")
-    names = {f"contact:{c['id']}": c["name"] for c in store.contacts()}
-    rules = [{"kind": k, "payee": p, "category": c, "name": names.get(p, p)}
-             for (k, p), c in sorted(store.rules().items())]
+    rules = (await request.app.state.data.current()).rules()
     return JSONResponse({"allowance": float(value) if value else None, "rules": rules,
                          "countProperty": store.setting("countProperty") == "1"})
 

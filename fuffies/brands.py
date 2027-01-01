@@ -373,7 +373,17 @@ tui ups valve viator visa vivid wise wolt zara zurich
 TIGHT = frozenset("""
 1password.com adidas.com airbnb.com albertheijn.nl aldi.com apple.com backblaze.com binance.com bitcoin.org
 blablacar.com booking.com bp.com budni.de burgerking.com burton.com bvg.de cloudflare.com comdirect.de
-congstar.de conrad.de consorsbank.de costacoffee.com creditmutuel.fr google.com
+congstar.de conrad.de consorsbank.de costacoffee.com creditmutuel.fr denns-biomarkt.de digitalocean.com
+digitec.ch dm.de dominos.com dpd.com drillisch.de dropbox.com esso.com ethereum.org faz.net fedex.com fitx.de
+flaschenpost.de fortuneo.fr fressnapf.de github.com gls-group.com google.com gothaer.de gymondo.com
+hellobank.fr hotels.com hugendubel.de huk.de hypovereinsbank.de ikea.com kereis.com klm.com komoot.com
+kraken.com lcl.fr lebara.com lecrobag.de leroymerlin.fr li.me lieferando.de linkedin.com maif.fr
+mastercard.com matmut.fr mcdonalds.com mcfit.com miles-mobility.com mullvad.net mvv-muenchen.de nabucasa.com
+namecheap.com nexity.fr notebooksbilliger.de nytimes.com octopus.energy openai.com otto.de ovhcloud.com
+patreon.com picard.fr r-v.de ratp.fr rewe.de rundfunkbeitrag.de saturn.de scaleway.com shell.com spar.de
+starbucks.com steinecke.de strava.com sumup.com sushishop.fr swisscom.ch temu.com tesco.com tibber.com
+tkmaxx.de transavia.com ubereats.com ubs.com ups.com urbansportsclub.com veolia.com vinted.com vivid.money
+vodafone.com wiener-feinbaecker.de wikimedia.org xbox.com zalando.de zurich.com
 """.split())
 
 

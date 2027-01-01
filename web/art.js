@@ -56,6 +56,8 @@ export const icons = {
   basket: icon('<path d="M3.5 10h17l-1.6 8.7a1.6 1.6 0 01-1.6 1.3H6.7a1.6 1.6 0 01-1.6-1.3zM8 10l3-6M16 10l-3-6"/>'),
   fork: icon('<path d="M6.5 3v5.5a3 3 0 006 0V3M9.5 3v18M17.5 21v-7.5c-3 0-2.5-8.5 0-10.5z"/>'),
   cross: icon('<path d="M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z"/>'),
+  sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'),
+  moon: icon('<path d="M20 14.2A8.2 8.2 0 019.8 4a8.2 8.2 0 1010.2 10.2z"/>'),
   screen: icon('<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>'),
   phone: icon('<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.3h2"/>'),
   cloud: icon('<path d="M7 18.5a4.5 4.5 0 01-.6-9 6 6 0 0111.5 1.6 3.75 3.75 0 01-.4 7.4z"/>'),

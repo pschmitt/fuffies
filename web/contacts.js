@@ -1,7 +1,8 @@
 // Who is on the other side of a booking, and how accounts are called: names, logos, pictures.
+import { icons } from './art.js';
 import { call, count, dayFull, h, number } from './lib.js';
 import { icon } from './icon.js';
-import { app, attempt, field, problem, sheet, toast } from './ui.js';
+import { app, attempt, field, problem, sheet, toast, toggle } from './ui.js';
 
 const KINDS = [['company', 'Business'], ['person', 'Person'], ['own', 'You']];
 const MATCHES = [['name', 'Name'], ['text', 'Name contains'], ['iban', 'IBAN']];
@@ -12,28 +13,33 @@ export async function sendPicture(path, file) {
   await call(path, file ? { method: 'PUT', file } : { method: 'DELETE' });
 }
 
-/** A picture to choose or remove. Nothing is sent before `save`; `changed` runs after every choice. */
-export function pictureField(name, src, uploaded, kind = 'big', changed = () => {}) {
+/** A picture with a pen: a tap chooses one, or offers to remove the one that is there. Nothing is sent before `save`; `changed` runs after every choice. */
+export function pictureField(name, src, uploaded, kind = 'huge', changed = () => {}) {
   let file; // undefined: as it is, null: removed
+  let has = uploaded;
   const spot = h('span', { class: 'spot' }, icon(name, src, kind));
-  const input = h('input', { type: 'file', id: 'picture', accept: 'image/png,image/jpeg,image/webp', class: 'hidden', onchange: () => {
+  const input = h('input', { type: 'file', id: 'picture', accept: 'image/png,image/jpeg,image/webp', class: 'hidden', tabindex: -1, 'aria-hidden': 'true', onchange: () => {
     const [chosen] = input.files;
     if (!chosen) return;
     if (chosen.size > LARGEST) { toast('The image must be smaller than 10 MB.'); return; }
-    file = chosen;
+    file = chosen; has = true;
     const reader = new FileReader(); // the page may show data: but no blob:
-    reader.onload = () => { spot.replaceChildren(icon(name, reader.result, kind)); remove.hidden = false; };
+    reader.onload = () => spot.replaceChildren(icon(name, reader.result, kind));
     reader.readAsDataURL(chosen);
-    changed();
+    open(false); changed();
   } });
-  const remove = h('button', { type: 'button', class: 'plain', onclick: () => {
-    file = uploaded ? null : undefined; input.value = ''; remove.hidden = true;
-    spot.replaceChildren(icon(name, uploaded ? null : src, kind));
-    changed();
-  } }, 'Remove');
-  remove.hidden = !uploaded;
+  const choices = h('div', { class: 'buttons' },
+    h('button', { type: 'button', class: 'chip', onclick: () => input.click() }, 'Choose image'),
+    h('button', { type: 'button', class: 'chip', onclick: () => {
+      file = uploaded ? null : undefined; input.value = ''; has = false;
+      spot.replaceChildren(icon(name, uploaded ? null : src, kind));
+      open(false); pen.focus(); changed();
+    } }, 'Remove'));
+  const pen = h('button', { type: 'button', class: 'avatar', 'aria-label': 'Change picture', onclick: () => (has ? open(choices.hidden) : input.click()) }, spot, h('span', { class: 'pen', art: icons.edit }));
+  const open = (on) => { choices.hidden = !on; pen.setAttribute('aria-expanded', String(on)); };
+  open(false);
   return {
-    node: h('div', { class: 'portrait' }, spot, h('div', { class: 'buttons' }, h('label', { class: 'plain', for: 'picture' }, input, 'Choose image'), remove)),
+    node: h('div', { class: 'portrait' }, pen, input, choices),
     save: async (path) => { if (file !== undefined) await sendPicture(path, file); },
   };
 }
@@ -44,7 +50,7 @@ function logoField(logo, { logos, search }) {
   input.disabled = none.checked;
   return {
     nodes: [field('Website (for the logo)', input, search ? 'Leave empty to find the logo by name.' : logos ? 'Finding logos by name is not set up on this server.' : 'Logos are not set up on this server. You can choose an image instead.'),
-      h('label', { class: 'switch' }, none, 'Don’t show a logo')],
+      toggle('Don’t show a logo', none)],
     read: () => (none.checked ? 'none' : input.value),
   };
 }

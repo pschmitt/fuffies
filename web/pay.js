@@ -1,7 +1,7 @@
 // A transfer as a code for the bank's own app. Fuffies itself never moves money.
 import { icon } from './icon.js';
 import { call, cents, h, s } from './lib.js';
-import { attempt, field, figureField, once, sheet } from './ui.js';
+import { attempt, field, figureField, once, sheet, toggle } from './ui.js';
 
 const grouped = (iban) => iban.replace(/(.{4})(?=.)/g, '$1 ');
 
@@ -52,7 +52,7 @@ export const openPay = once(async (known = {}) => {
     h('form', {
       onsubmit: (event) => { event.preventDefault(); make(); },
     }, field('Recipient', name), field('IBAN', iban), field('Amount (€)', amount), field('Reference', text),
-    h('label', { class: 'switch' }, remember, 'Save recipient'),
+    toggle('Save recipient', remember),
     h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Create QR code'))));
   (known.iban ? amount : name).focus();
 });

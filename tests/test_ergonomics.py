@@ -53,3 +53,16 @@ def test_a_forgotten_rule_comes_back(client):  # noqa: F811
     assert client.request("DELETE", f"{API}/rules", json=rule).status_code == 204 and rules() == []
     for wrong in ({"category": "Nonsense"}, {"kind": ["expense"]}, {"payee": " "}, {"payee": 3}):
         assert client.put(f"{API}/rules", json={**rule, **wrong}).status_code == 400
+
+
+def test_a_rule_says_what_it_does_and_can_change(client):  # noqa: F811
+    booking = next(b for b in client.get(f"{API}/bookings?kind=expense&limit=500").json()["bookings"]
+                   if client.get(f"{API}/bookings/{b['id']}").json()["samePayee"] > 2)
+    answer = client.patch(f"{API}/bookings/{booking['id']}", json={"category": "Fees", "always": True})
+    assert answer.status_code < 300, answer.text
+    (rule,) = client.get(f"{API}/settings").json()["rules"]
+    assert rule["name"] == booking["payee"] and rule["count"] > 2 and rule["categoryName"]
+    changed = {"kind": rule["kind"], "payee": rule["payee"], "category": "Groceries"}
+    assert client.put(f"{API}/rules", json=changed).status_code == 204
+    assert client.get(f"{API}/bookings/{booking['id']}").json()["category"] == "Groceries"
+    assert client.get(f"{API}/settings").json()["rules"][0]["count"] == rule["count"]

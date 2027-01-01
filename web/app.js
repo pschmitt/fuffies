@@ -9,19 +9,20 @@ import { find } from './find.js';
 import { icon, setMe } from './icon.js';
 import { loanView } from './loans.js';
 import { monthView } from './month.js';
-import { arrive, mark } from './motion.js';
+import { arrive, mark, pulled } from './motion.js';
 import { note, renew, start } from './offline.js';
 import { openPay } from './pay.js';
 import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
 import { openStatements } from './statements.js';
 import { sourcesView, takeShared } from './sources.js';
-import { app, backClosed, draw, glyph, KINDS, once, problem, row, sheet, toast } from './ui.js';
+import { app, backClosed, draw, glyph, KINDS, once, problem, row, sheet, toast, toggle } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
 
 const root = document.getElementById('app');
 const main = h('main', { id: 'main' });
 const tabs = h('nav', { class: 'tabs', 'aria-label': 'Fuffies' });
+pulled(tabs, () => find());
 let categories = null;
 const names = async () => { categories ??= await call('/categories'); return categories; };
 let visit = 0;
@@ -36,7 +37,7 @@ function frame() {
     h('div', { class: 'bar' },
       h('a', { class: 'brand wide', href: '/' }, h('img', { src: asset('icons/logo.svg'), alt: '', width: 40, height: 40 }), 'Fuffies'),
       tabs,
-      h('button', { class: 'icon at-desk', 'aria-label': 'Search', title: 'Search (Ctrl K)', art: icons.search, onclick: () => find() }),
+      h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search (Ctrl K)', art: icons.search, onclick: () => find() }),
       h('a', { class: 'icon', 'aria-label': 'Data sources', title: 'Data sources', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'New transfer', title: 'New transfer', art: icons.pay, onclick: () => openPay() }),
       h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
@@ -365,7 +366,7 @@ const openBooking = once(async (id) => {
       !thing && b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
         `${count(b.sameYear, 'transaction')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)),
     editable && h('div', null,
-      b.samePayee > 1 && h('label', { class: 'switch' }, always, `Use for all ${b.samePayee} transactions with this name, and for new ones`),
+      b.samePayee > 1 && toggle(`Use for all ${b.samePayee} transactions with this name, and for new ones`, always),
       b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))],
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
   dialog.querySelector('.sheet-top').prepend(icon(thing?.name || b.payee, thing ? thing.icon : b.icon, 'big'));

@@ -11,7 +11,7 @@ export function toast(text, action) {
   document.querySelector('.toast')?.remove();
   const node = h('div', { class: 'toast', role: 'status' }, text,
     action && h('button', { onclick: () => { node.remove(); action.run(); } }, action.name));
-  (document.querySelector('dialog[open]') || document.body).append(node);
+  (topSheet() || document.body).append(node);
   setTimeout(() => node.remove(), action ? 7000 : 4000);
 }
 
@@ -87,6 +87,15 @@ export function figureField({ value, read = amountOf, min = 0, max = Infinity, o
 /** A small drawing in front of words. */
 export const glyph = (drawn, more = '') => h('span', { class: `glyph ${more}`, art: drawn });
 export const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint && h('span', { class: 'small quiet' }, hint));
+/** On or off, for everything that is one. `input` is a checkbox, so a form reads it as ever. */
+export const toggle = (text, input, hint) => { input.setAttribute('role', 'switch'); return h('label', { class: 'switch' }, h('span', null, text, hint && h('span', { class: 'small quiet' }, hint)), input); };
+/** One of a few, all in sight: [value, name, drawing]. */
+export const segments = (title, options, value, run) => h('fieldset', { class: 'segments' }, h('legend', null, title),
+  h('div', null, options.map(([own, name, drawn]) => h('label', null,
+    h('input', { type: 'radio', class: 'hidden', name: title, value: own, checked: own === value, onchange: () => run(own) }), glyph(drawn), name))));
+/** A line that leads somewhere: what it is, how it stands now. */
+export const entry = (drawn, text, { now, href, run, last = icons.next }) => h('li', null,
+  h(href ? 'a' : 'button', { href, type: href ? null : 'button', onclick: run }, glyph(drawn), h('span', { class: 'what' }, text), now && h('span', { class: 'now quiet' }, now), last && h('span', { class: 'glyph last', art: last })));
 export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value, href]) => h('div', null, h('dt', null, name),
   h('dd', null, href ? h('a', { href, 'aria-label': `${name}: ${euros(value)}. View transactions` }, euros(value)) : euros(value)))));
 /** The figure of a screen, small enough for its digits to fit. */

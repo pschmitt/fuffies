@@ -26,7 +26,7 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   went, next to what you usually spend.
 - **Transactions**: search 20 years of them while you type, by shop, amount, category
   or month, sort the open ones and let a rule remember the shop.
-- **Find anything**: `Ctrl K` goes to a page, an account, a contact, a category or a
+- **Find anything**: `Ctrl K`, or a swipe up on the bottom bar, goes to a page, an account, a contact, a category or a
   transaction.
 - **Contacts**: your own names, logos and pictures for shops, people and
   accounts.

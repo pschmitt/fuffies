@@ -4,7 +4,7 @@ import { key, steps, tip } from './charts.js';
 import { icon } from './icon.js';
 import { asTyped, Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, rateOf, s, written } from './lib.js';
 import { Schedule, whatIf } from './loan.js';
-import { app, attempt, big, draw, field, figureField, head, problem, sheet } from './ui.js';
+import { app, attempt, big, draw, field, figureField, head, problem, sheet, toggle } from './ui.js';
 
 const plainRate = written({ maximumFractionDigits: 6 });
 const percent = (value) => `${plainRate(value)} %`;
@@ -71,7 +71,7 @@ export function propertyPart(data) {
       data.loans.filter((l) => l.property !== null).map((l) => line('Property', l.property, `${l.terms.name}, your estimate of ${dayFull(l.terms.property.filter((v) => v.day <= l.today).map((v) => v.day).sort().at(-1))}`)),
       data.loans.map((l) => line(h('a', { href: `/loans/${l.id}` }, l.terms.name), -l.debt, `${share(l.share)} repaid`, l.share)),
       data.loans.some((l) => l.property !== null) && line(h('strong', null, 'Equity'), data.equity, 'Property minus loans')),
-    h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: data.counted, onchange: change }), 'Include in net worth'));
+    toggle('Include in net worth', h('input', { type: 'checkbox', checked: data.counted, onchange: change })));
 }
 
 // --- charts -----------------------------------------------------------------
@@ -213,7 +213,7 @@ function openRate(loan, index) {
   const from = day(old.from, { required: true }); const rate = rateField(old.rate, { required: true }); const keep = choice(KEEP, old.keep); const euro = money(old.payment);
   const assumed = h('input', { type: 'checkbox', checked: old.assumed });
   openEntry(loan, 'rates', 'New rate', [field('Valid from', from, 'Usually the day the fixed rate ends.'), field('Interest rate (% per year)', rate), field('Effect', keep), field('New instalment (€, optional)', euro, 'Interest and principal, without insurance.'),
-    h('label', { class: 'switch' }, assumed, 'This is an estimate')],
+    toggle('This is an estimate', assumed)],
   () => ({ from: from.value, rate: amount(rate), keep: keep.value, payment: amount(euro), assumed: assumed.checked }), index);
 }
 
@@ -378,7 +378,7 @@ export async function openTerms(old = {}, id = null) {
   const dialog = sheet(id ? 'Edit loan' : 'New loan', h('form', { onsubmit: (event) => { event.preventDefault(); save(); } },
     field('Name', name), field('Bank', lender), field('Loan amount (€)', euro), h('div', { class: 'two' }, field('Interest rate (% per year)', rate, 'The nominal rate, not the effective rate.'), field('First instalment', first)),
     field('Calculate from', by), byMonths, byPayment,
-    field('Insurance per month (€)', insurance), h('label', { class: 'switch' }, apart, 'Paid directly to the insurer, not the bank'),
+    field('Insurance per month (€)', insurance), toggle('Paid directly to the insurer, not the bank', apart),
     h('details', { open: more }, h('summary', null, 'Payout, interest-only period and fees'), field('Payout date', paidOut, 'Only needed if it was not one month before the first instalment.'), field('Interest until the first instalment', days), field('Interest-only months', only), h('div', { class: 'two' }, field('Fees per month (€)', fees), field('Upfront costs (€)', costs))),
     h('details', { open: Boolean(old.match) }, h('summary', null, 'Link transactions'), h('p', { class: 'small quiet' }, 'Transactions that match all of these count as instalments.'), field('Category', category), field('Account', account), field('Name or text contains', words), h('div', { class: 'two' }, field('Minimum (€)', low), field('Maximum (€)', high))),
     note, h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'), id && drop)));

@@ -628,6 +628,35 @@ class Views:
         key = payee_key(booking.payee)
         return [b for b in self.bookings if b.kind == booking.kind and payee_key(b.payee) == key]
 
+    def rules_used(self):
+        """How many transactions each rule sorted, and one of them."""
+        out = {}
+        for b in self.bookings:
+            if self.origin.get(b.id) != "rule":
+                continue
+            key = (b.kind, payee_key(b.payee))
+            if key not in self.decided.rules:
+                key = (b.kind, f"contact:{self.contacts[b.id]['id']}")
+            count, _ = out.get(key, (0, None))
+            out[key] = (count + 1, b)
+        return out
+
+    def rules(self):
+        """The rules as people know them: with the name, the icon and the number of transactions."""
+        used, out = self.rules_used(), []
+        names = {f"contact:{i}": c["name"] for i, c in self.book.contacts.items()}
+        for (kind, payee), category in sorted(self.decided.rules.items()):
+            count, b = used.get((kind, payee), (0, None))
+            contact = self.contacts.get(b.id) if b else None
+            if payee.startswith("contact:"):
+                contact = self.book.contacts.get(int(payee[8:]))
+            out.append({"kind": kind, "payee": payee, "category": category, "count": count,
+                        "categoryName": self.category_name(category),
+                        "name": self.name_of(b) if b else names.get(payee, payee),
+                        "contact": contact["id"] if contact else None,
+                        "icon": self.who(b).get("icon") if b else None})
+        return out
+
     def rule_keys(self, booking):
         """What a rule for all from here is stored under: every name of theirs, and the contact for new names."""
         contact = self.contacts.get(booking.id)

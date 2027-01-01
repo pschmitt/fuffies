@@ -6,8 +6,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0b4f3f",
-  "theme_color": "#0b4f3f",
+  "background_color": "#150a2e",
+  "theme_color": "#150a2e",
   "categories": ["finance"],
   "icons": [
     {"src": "/s/__VERSION__/icons/logo.svg", "sizes": "any", "type": "image/svg+xml"},
