@@ -1,5 +1,6 @@
 // Two charts, drawn as SVG in the width they get.
-import { cents, compact, count, dayNear, euros, h, monthName, monthShort, monthYear, s, written } from './lib.js';
+import { icons } from './art.js';
+import { cents, compact, count, dayFull, dayNear, euros, h, monthName, monthShort, monthYear, s, written } from './lib.js';
 
 export function steps(top) {
   const raw = top / 3;
@@ -31,6 +32,45 @@ export const table = (caption, head, rows) => h('details', null,
   h('table', { class: 'plain-table' }, h('caption', { class: 'hidden' }, caption),
     h('thead', null, h('tr', null, head.map((name) => h('th', { scope: 'col' }, name)))),
     h('tbody', null, rows.map(([first, ...rest]) => h('tr', null, h('th', { scope: 'row' }, first), rest.map((cell) => h('td', null, cell)))))));
+
+/** What a line says at one point, above the chart where no finger covers it. It stays there until another point is chosen:
+    a tap or a finger along the chart, the mouse over it, or the arrows, one point at a time.
+    `xs`: where the points are; `dots(n)`: [y, color]; `tell(n)`: when, how much, and more. */
+export function reader({ width, height, base, xs, start = xs.length - 1, dots, tell, unit }) {
+  let chosen = start; let now; let down = null;
+  const when = h('span', { class: 'small quiet' }); const value = h('b'); const more = h('div', { class: 'key' });
+  const arrow = (name, art, by) => h('button', { class: 'icon', type: 'button', 'aria-label': `${name} ${unit}`, art, onclick: () => { chosen = now + by; set(chosen); } });
+  const back = arrow('Previous', icons.back, -1); const next = arrow('Next', icons.next, 1);
+  const line = s('line', { class: 'cursor', y1: 4, y2: base });
+  const marks = dots(start).map(([, color]) => s('circle', { class: 'dot', r: 4.5, fill: color }));
+  function set(n) {
+    if (n === now) return;
+    now = n;
+    line.setAttribute('x1', xs[n]); line.setAttribute('x2', xs[n]);
+    dots(n).forEach(([y], i) => { marks[i].setAttribute('cx', xs[n]); marks[i].setAttribute('cy', y); });
+    const [first, second, ...rest] = tell(n);
+    when.textContent = first; value.textContent = second; more.replaceChildren(...rest);
+    back.disabled = n === 0; next.disabled = n === xs.length - 1;
+  }
+  const at = (event) => {
+    const area = event.currentTarget.getBoundingClientRect(); const x = ((event.clientX - area.left) / area.width) * width;
+    return xs.reduce((best, one, n) => (Math.abs(one - x) < Math.abs(xs[best] - x) ? n : best), 0);
+  };
+  const move = (event) => {
+    if (event.pointerType === 'mouse') { set(at(event)); return; }
+    // A finger that goes up or down scrolls the page and chooses nothing.
+    if (!down || (!down.along && Math.abs(event.clientX - down.x) <= Math.abs(event.clientY - down.y))) return;
+    down.along = true; chosen = at(event); set(chosen);
+  };
+  set(start);
+  return {
+    told: h('div', { class: 'reader' }, back, h('div', { class: 'told', 'aria-live': 'polite' }, when, value), next, more.firstChild && more),
+    marks: [line, marks, s('rect', {
+      x: 0, y: 0, width, height, fill: 'transparent', onpointermove: move, onpointerdown: (event) => { down = { x: event.clientX, y: event.clientY }; },
+      onclick: (event) => { chosen = at(event); set(chosen); }, onpointerleave: () => { down = null; set(chosen); },
+    })],
+  };
+}
 
 /** Money in and out per month; a tap opens the month. */
 export function monthsChart(width, months, current, open, { only, stack, height = 210 } = {}) {
@@ -88,15 +128,12 @@ export function wealthChart(width, series) {
   const area = (low, high) => `M${series.map((p, i) => `${x(i)} ${y(high(p))}`).join('L')}L${series.map((p, i) => `${x(i)} ${y(low(p))}`).reverse().join('L')}Z`;
   const cash = (p) => p.cash; const all = (p) => p.cash + p.invested;
   const box = h('div', { class: 'chart' });
-  const label = tip(box);
-  const cursor = s('line', { stroke: 'var(--ink)', 'stroke-width': 1.5, y1: 4, y2: base, visibility: 'hidden' });
-  const move = (event) => {
-    const area_ = event.currentTarget.getBoundingClientRect();
-    const index = Math.min(Math.max(Math.round(((event.clientX - area_.left) / area_.width) * (series.length - 1)), 0), series.length - 1);
-    const p = series[index];
-    cursor.setAttribute('x1', x(index)); cursor.setAttribute('x2', x(index)); cursor.setAttribute('visibility', 'visible');
-    label.show(x(index), [h('b', null, `${monthName(p.month)}: ${euros(all(p))}`), h('div', null, `Cash ${euros(p.cash)}`), h('div', null, `Invested ${euros(p.invested)}`)]);
-  };
+  const part = (name, color, value) => h('span', null, h('i', { '--c': color }), `${name} `, h('b', null, euros(value)));
+  const { told, marks } = reader({
+    width, height, base, unit: 'month', xs: series.map((_, n) => x(n)),
+    dots: (n) => [[y(cash(series[n])), 'var(--out)'], [y(all(series[n])), 'var(--kept)']],
+    tell: (n) => [monthName(series[n].month), euros(all(series[n])), part('Cash', 'var(--out)', series[n].cash), part('Invested', 'var(--kept)', series[n].invested)],
+  });
   box.append(s('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Cash and investments, now ${euros(all(series.at(-1)))}` },
     ticks.map((value) => [
       s('line', { class: 'grid', x1: left, x2: width, y1: y(value), y2: y(value) }),
@@ -105,10 +142,9 @@ export function wealthChart(width, series) {
     s('g', { class: 'areas' },
       s('path', { d: area(() => 0, cash), fill: 'var(--out)' }),
       s('path', { d: area(cash, all), fill: 'var(--kept)', stroke: 'var(--ground)', 'stroke-width': 2 })),
-    series.map((p, index) => index % Math.ceil(series.length / (width / 90)) === 0 && s('text', { x: x(index), y: height - 6, 'text-anchor': !index ? 'start' : x(index) > width - 36 ? 'end' : 'middle' }, monthYear(p.month))),
-    cursor,
-    s('rect', { x: left, y: 0, width: width - left - 8, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: () => { label.hide(); cursor.setAttribute('visibility', 'hidden'); } })));
-  return h('figure', null, key([['Cash', 'var(--out)'], ['Invested', 'var(--kept)']]), box,
+    series.map((p, index) => index % Math.ceil(series.length / (width / 115)) === 0 && s('text', { x: x(index), y: height - 6, 'text-anchor': !index ? 'start' : x(index) > width - 36 ? 'end' : 'middle' }, monthYear(p.month))),
+    marks));
+  return h('figure', null, told, box,
     table(count(series.length, 'month'), ['Month', 'Cash', 'Invested'], [...series].reverse().map((p) => [monthYear(p.month), euros(p.cash), euros(p.invested)])));
 }
 
@@ -139,19 +175,11 @@ export function priceChart(width, prices, { paid, name }) {
   const x = (day) => left + ((right - left) * (days(day) - first)) / span;
   const y = (value) => base - ((value - low) / (high - low)) * (base - 10);
   const line = prices.map(([day, value]) => `${x(day).toFixed(1)} ${y(value).toFixed(1)}`).join('L');
-  const box = h('div', { class: 'chart' }); const label = tip(box);
-  const cursor = s('line', { stroke: 'var(--ink)', 'stroke-width': 1.5, y1: 4, y2: base, visibility: 'hidden' });
-  const dot = s('circle', { r: 4.5, fill: 'var(--kept)', stroke: 'var(--sheet)', 'stroke-width': 2, visibility: 'hidden' });
-  const move = (event) => {
-    const area = event.currentTarget.getBoundingClientRect();
-    const day = first + ((event.clientX - area.left) / area.width) * span;
-    const [when, value] = prices.reduce((best, p) => (Math.abs(days(p[0]) - day) < Math.abs(days(best[0]) - day) ? p : best));
-    for (const name_ of ['x1', 'x2']) cursor.setAttribute(name_, x(when));
-    dot.setAttribute('cx', x(when)); dot.setAttribute('cy', y(value));
-    for (const node of [cursor, dot]) node.setAttribute('visibility', 'visible');
-    label.show((x(when) / width) * box.clientWidth, [h('b', null, priced(value)), h('div', null, dayNear(when))]);
-  };
-  const leave = () => { label.hide(); for (const node of [cursor, dot]) node.setAttribute('visibility', 'hidden'); };
+  const box = h('div', { class: 'chart' });
+  const { told, marks } = reader({
+    width, height, base, unit: 'day', xs: prices.map(([day]) => x(day)), dots: (n) => [[y(prices[n][1]), 'var(--kept)']],
+    tell: (n) => [dayFull(prices[n][0]), priced(prices[n][1])],
+  });
   const parts = Math.max(2, Math.min(4, Math.floor(width / 120))); const long = span > 300;
   const dates = Array.from({ length: parts }, (_, n) => new Date((first + (span * n) / (parts - 1)) * 86400000).toISOString().slice(0, 10));
   box.append(s('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Price of ${name} from ${dayNear(prices[0][0])}, ${priced(values[0])}, to ${dayNear(prices.at(-1)[0])}, ${priced(values.at(-1))}` },
@@ -164,10 +192,9 @@ export function priceChart(width, prices, { paid, name }) {
       s('path', { class: 'under', d: `M${line}L${right} ${base}L${left} ${base}Z` }),
       s('path', { class: 'line', d: `M${line}` })),
     [...new Set(dates)].map((day, n, all) => s('text', { x: x(day), y: height - 6, 'text-anchor': !n ? 'start' : n === all.length - 1 ? 'end' : 'middle' }, long ? monthYear(day) : dayNear(day))),
-    cursor, dot,
-    s('rect', { x: left, y: 0, width: right - left, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: leave })));
+    marks));
   const months = [...new Map(prices.map(([day, value]) => [day.slice(0, 7), value]))].reverse();
-  return h('figure', null, near && key([['Price', 'var(--kept)', 'stroke'], ['Average purchase price', 'var(--quiet)', 'dashes']]), box,
+  return h('figure', null, told, near && key([['Price', 'var(--kept)', 'stroke'], ['Average purchase price', 'var(--quiet)', 'dashes']]), box,
     table(`Price of ${name}`, ['Month', 'Last price'], months.map(([month, value]) => [monthYear(month), priced(value)])));
 }
 

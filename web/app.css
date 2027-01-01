@@ -296,6 +296,14 @@ details summary { cursor: pointer; font-weight: 600; min-height: var(--tap); dis
 .prices .chips { margin-inline: 0; padding: 0; }
 .prices .change { font-weight: 650; margin: 10px 0 2px; }
 .prices .change .quiet { font-weight: 400; }
+.chart .cursor { stroke: var(--ink); stroke-width: 1.5; }
+.chart .dot { stroke: var(--ground); stroke-width: 2; }
+dialog .chart .dot { stroke: var(--sheet); }
+.reader { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; margin: 8px 0 12px; }
+.reader .told { text-align: center; display: grid; font-variant-numeric: tabular-nums; }
+.reader .told b { font-size: 1.25rem; line-height: 1.3; }
+.reader .key { grid-column: 1 / -1; justify-content: center; margin-top: 4px; }
+.reader .key b { color: var(--ink); font-weight: 650; }
 .chart .now { fill: var(--ink); font-weight: 700; }
 .plain-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .plain-table th, .plain-table td { padding: 6px 0; text-align: right; font-weight: 400; border-top: 1px solid var(--line); }

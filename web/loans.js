@@ -1,6 +1,6 @@
 // Loans: the part on the Plan page, a page for each loan, and what a change would bring.
 import { icons } from './art.js';
-import { key, steps, tip } from './charts.js';
+import { key, reader, steps, tip } from './charts.js';
 import { icon } from './icon.js';
 import { asTyped, Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, rateOf, s, written } from './lib.js';
 import { Schedule, whatIf } from './loan.js';
@@ -94,14 +94,11 @@ function debtChart(width, schedule, loan) {
   const y = (value) => base - (value / ticks.at(-1)) * (base - 10);
   const x = (at) => left + ((width - left - 8) * (at - from)) / (to - from);
   const line = points.map((p) => `${x(p.at).toFixed(1)} ${y(p.debt).toFixed(1)}`).join('L');
-  const box = h('div', { class: 'chart' }); const label = tip(box);
-  const cursor = s('line', { stroke: 'var(--ink)', 'stroke-width': 1.5, y1: 4, y2: base, visibility: 'hidden' });
-  const move = (event) => {
-    const area = event.currentTarget.getBoundingClientRect(); const at = from + ((event.clientX - area.left) / area.width) * (to - from);
-    const p = points.findLast((one) => one.at <= at) || points[0];
-    cursor.setAttribute('x1', x(p.at)); cursor.setAttribute('x2', x(p.at)); cursor.setAttribute('visibility', 'visible');
-    label.show(x(p.at), [h('b', null, `${euros(p.debt)} remaining`), h('div', null, dayFull(p.date))]);
-  };
+  const box = h('div', { class: 'chart' });
+  const { told, marks: read } = reader({
+    width, height, base, unit: 'instalment', xs: points.map((p) => x(p.at)), start: Math.max(points.findLastIndex((p) => p.date <= loan.today), 0),
+    dots: (n) => [[y(points[n].debt), 'var(--ink)']], tell: (n) => [dayFull(points[n].date), `${euros(points[n].debt)} remaining`],
+  });
   const mark = (date, name) => {
     const at = x(Date.parse(date)); if (at < left || at > width) return null;
     const end = at > width - 110;
@@ -117,9 +114,8 @@ function debtChart(width, schedule, loan) {
       s('path', { d: `M${x(from)} ${base}L${line}L${x(points.at(-1).at)} ${base}Z`, fill: 'var(--gone)' }),
       s('path', { d: `M${line}`, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linejoin': 'round' })),
     marks.map((n) => s('text', { x: Math.min(x(Date.parse(`${n}-01-01`)), width - 16), y: height - 6, 'text-anchor': 'middle' }, String(n))),
-    loan.next && mark(loan.today, 'Today'), loan.fixedUntil && mark(loan.fixedUntil, 'New rate'), cursor,
-    s('rect', { x: left, y: 0, width: width - left - 8, height: base, fill: 'transparent', onpointermove: move, onpointerdown: move, onpointerleave: () => { label.hide(); cursor.setAttribute('visibility', 'hidden'); } })));
-  return h('figure', null, box);
+    loan.next && mark(loan.today, 'Today'), loan.fixedUntil && mark(loan.fixedUntil, 'New rate'), read));
+  return h('figure', null, told, box);
 }
 
 function yearsChart(width, years, now, open) {
