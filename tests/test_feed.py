@@ -184,6 +184,14 @@ def test_money_from_oneself_is_no_income(feed, tmp_path):
     assert [b.kind for b in feed.overlay(ledger, TODAY).live.bookings] == ["transfer"]
 
 
+def test_cash_that_became_coins_or_came_from_another_account(feed, tmp_path):
+    take(feed, [Row(day(3), Decimal("100.00"), note="Deposit", became="own"),
+                Row(day(4), Decimal("-50.00"), note="Buy", became="coins")])
+    found = feed.overlay(ledger_of(tmp_path, []), TODAY).live.bookings
+    assert [(b.kind, b.splits, b.effect) for b in found] == [
+        ("unmatched", [], {ACCOUNT: 100}), ("invest", [], {ACCOUNT: -50})]
+
+
 def test_cash_that_became_a_share_is_no_spending(feed, tmp_path):
     path = tmp_path / "main.beancount"
     ledger_of(tmp_path, [])
@@ -191,7 +199,7 @@ def test_cash_that_became_a_share_is_no_spending(feed, tmp_path):
         file.write(f'\n2020-01-01 open Assets:Broker:Shares\n{day(1)} * "Shares"\n'
                    f'  Assets:Broker:Shares  2 XX0000000001 {{10.00 EUR}}\n  {ACCOUNT}  -20.00 EUR\n')
     ledger = Ledger(path)
-    take(feed, [Row(day(9), Decimal("-30.00"), "Shares", isin="XX0000000001")])
+    take(feed, [Row(day(9), Decimal("-30.00"), "Shares", became="XX0000000001")])
     live = feed.overlay(ledger, TODAY).live
     assert [(b.kind, b.splits) for b in live.bookings] == [("invest", [])]
     views = Views(ledger, live=live, today=TODAY)

@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+COINS, OWN = "coins", "own"  # coins were bought or sold; it moved between accounts of the user
+
 
 @dataclass(frozen=True)
 class Row:
@@ -29,7 +31,7 @@ class Row:
     ref: str = ""  # the bank's own id, only if it stays the same in every fetch
     iban: str = ""  # of the other side
     pending: bool = False  # the bank has not booked it for good
-    isin: str = ""  # the share that was bought or sold with it
+    became: str = ""  # where the money went or came from, if not spent: COINS, OWN or the ISIN of a share
 
 
 @dataclass

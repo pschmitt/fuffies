@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from fuffies.sources.homeassistant import HomeAssistant, event_row, row_of
+from fuffies.sources.homeassistant import HomeAssistant, cash_row, event_row, row_of
 
 
 def at(day, hour=12):
@@ -66,6 +66,17 @@ def test_the_timeline_of_a_broker():
     assert (row.day.isoformat(), row.amount, row.payee, row.ref) == ("2026-11-03", Decimal("-8.33"), "Cafe", "e1")
     assert event("BANK_TRANSACTION_INCOMING", 5, "Ida Example", subtitle="Done").note == ""
     share = {"isin": "XX0000000001", "subtitle": "Savings plan"}
-    assert event("TRADING_SAVINGSPLAN_EXECUTED", -20, **share).isin == "XX0000000001"
-    assert event("SSP_CORPORATE_ACTION_CASH", 1, **share).isin == ""
+    assert event("TRADING_SAVINGSPLAN_EXECUTED", -20, **share).became == "XX0000000001"
+    assert event("SSP_CORPORATE_ACTION_CASH", 1, **share).became == ""
     assert event("SAVEBACK_AGGREGATE", -12, **share) is None
+
+
+def test_the_euros_at_a_coin_exchange():
+    def payment(kind, amount, **more):
+        return cash_row({"id": "p1", "type": kind, "status": "completed", "amount": amount, "currency": "EUR",
+                         "description": "", "created_at": "2026-11-03T12:00:00Z", **more})
+    row = payment("buy", -50.0)
+    assert (row.day.isoformat(), row.amount, row.note, row.became) == ("2026-11-03", -50, "Buy", "coins")
+    row = payment("fiat_deposit", 100.0)
+    assert (row.note, row.became) == ("Deposit", "own")
+    assert payment("buy", -50.0, status="pending") is None

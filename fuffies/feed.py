@@ -17,6 +17,7 @@ from decimal import Decimal
 from .ledger import BASE, UNCATEGORISED, ZERO, Booking, Split, is_shared
 from .matching import NEAR, WIDE, Item, pair, without, words
 from .patterns import payee_key
+from .sources import OWN
 from .views import Live
 
 SCHEMA = """
@@ -32,7 +33,7 @@ CREATE TABLE IF NOT EXISTS streams (
 CREATE TABLE IF NOT EXISTS rows (
   id TEXT PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, amount TEXT NOT NULL,
   payee TEXT NOT NULL, note TEXT NOT NULL, ref TEXT NOT NULL, iban TEXT NOT NULL, pending INTEGER NOT NULL,
-  gone INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, isin TEXT NOT NULL DEFAULT '');
+  gone INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, became TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS rows_of ON rows (source, key);
 CREATE TABLE IF NOT EXISTS links (booking TEXT PRIMARY KEY, live TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, price TEXT NOT NULL,
@@ -57,7 +58,7 @@ class Stored:
     pending: bool
     gone: bool = False
     shown: bool = False
-    isin: str = ""
+    became: str = ""
 
     @property
     def item(self):
@@ -100,8 +101,8 @@ class Feed:
                 store.db.execute("ALTER TABLE sources ADD COLUMN good REAL")
                 store.db.execute("ALTER TABLE sources ADD COLUMN missing TEXT NOT NULL DEFAULT ''")
                 store.db.execute("UPDATE sources SET good = ran WHERE state = 'ok'")
-            if "isin" not in [column[1] for column in store.db.execute("PRAGMA table_info(rows)")]:
-                store.db.execute("ALTER TABLE rows ADD COLUMN isin TEXT NOT NULL DEFAULT ''")
+            if "became" not in [column[1] for column in store.db.execute("PRAGMA table_info(rows)")]:
+                store.db.execute("ALTER TABLE rows ADD COLUMN became TEXT NOT NULL DEFAULT ''")
 
     def _read(self, sql, *args):
         return self.store._read(sql, *args)
@@ -173,7 +174,7 @@ class Feed:
         return {(source, key): day for source, key, day in found}
 
     def rows(self, source, key):
-        rows = self._read("SELECT id, day, amount, payee, note, ref, iban, pending, gone, shown, isin "
+        rows = self._read("SELECT id, day, amount, payee, note, ref, iban, pending, gone, shown, became "
                           "FROM rows WHERE source = ? AND key = ? ORDER BY day, id", source, key)
         return [Stored(r[0], date.fromisoformat(r[1]), Decimal(r[2]), *r[3:7], *map(bool, r[7:10]), r[10])
                 for r in rows]
@@ -245,12 +246,12 @@ class Feed:
                         break
                 used.add(name)
             self._write(
-                "INSERT INTO rows (id, source, key, day, amount, payee, note, ref, iban, pending, isin) "
+                "INSERT INTO rows (id, source, key, day, amount, payee, note, ref, iban, pending, became) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET day = excluded.day, "
                 "payee = excluded.payee, note = excluded.note, ref = excluded.ref, iban = excluded.iban, "
-                "pending = excluded.pending, isin = excluded.isin, gone = 0",
+                "pending = excluded.pending, became = excluded.became, gone = 0",
                 name, source, key, r.day.isoformat(), str(r.amount), r.payee, r.note, r.ref, r.iban, int(r.pending),
-                r.isin)
+                r.became)
         if since is None:
             return
         # A complete list without a booking we knew: it is gone. Its first day may be cut off.
@@ -562,13 +563,15 @@ class Feed:
                 return Booking(kind="shared", amount=own, shared=False, accounts=sides, effect=effect, **common)
             return Booking(kind="transfer", amount=abs(row.amount), shared=shared, accounts=sides, effect=effect,
                            **common)
-        if row.isin:  # the cash became a share, or the other way round: no spending and no income
-            held = [a for a, position in ledger.positions.items() if row.isin in position and a not in ledger.closed]
+        if row.became and row.became != OWN:  # a purchase of shares or coins, or a sale: no spending and no income
+            # The worth of coins follows their wallet, so only shares move here.
+            held = [a for a, position in ledger.positions.items()
+                    if row.became in position and a not in ledger.closed]
             if len(held) == 1 and is_shared(held[0]) == shared:
                 effect[held[0]] = -row.amount
             return Booking(kind="invest", amount=row.amount, shared=shared, accounts=[account, *held[:1]],
                            effect=effect, **common)
-        if payee_key(row.payee) in own:
+        if row.became == OWN or payee_key(row.payee) in own:
             return Booking(kind="unmatched", amount=row.amount, shared=shared, accounts=[account], effect=effect,
                            **common)
         kind = "income" if row.amount > 0 else "expense"

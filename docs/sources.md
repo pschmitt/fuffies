@@ -240,7 +240,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 |---|---|
 | `fints` | all accounts of one online banking login at a German bank |
 | `enablebanking` | accounts at banks in Europe, with your consent given at the bank |
-| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS, Enable Banking and Trade Republic components, coin wallets (a sensor with a coin as its unit), and share prices (a sensor in euros with the attributes `isin` and `price`) |
+| `homeassistant` | balance sensors with a `transactions` attribute, from the FinTS, Enable Banking and Trade Republic components, coin wallets (a sensor with a coin as its unit), the euro wallet of a Coinbase sensor, and share prices (a sensor in euros with the attributes `isin` and `price`) |
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |

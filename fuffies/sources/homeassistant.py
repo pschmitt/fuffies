@@ -11,7 +11,8 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from . import Failed, Field, Found, Price, Row, Source, Statement, Wallet
+from . import COINS as BOUGHT
+from . import OWN, Failed, Field, Found, Price, Row, Source, Statement, Wallet
 from .prices import COINS
 
 
@@ -46,7 +47,19 @@ def event_row(entry):
     trade = isin and re.search("TRAD|SAVINGS|SPARE_CHANGE|ROUND", kind)
     return Row(day=day, amount=Decimal(str(entry["amount"])), payee=title,
                note=joined(entry.get("subtitle")) if isin else "",
-               ref=joined(entry.get("id")), isin=isin if trade else "")
+               ref=joined(entry.get("id")), became=isin if trade else "")
+
+
+def cash_row(entry):
+    """A payment of the euro wallet at a coin exchange, or None if it does not count (yet)."""
+    if (entry.get("status") or "completed") != "completed":
+        return None
+    kind = str(entry.get("type") or "")
+    trade, moved = re.search("buy|sell|trade", kind), re.search("deposit|withdrawal", kind)
+    said = kind.removeprefix("fiat_").replace("_", " ").capitalize()  # "fiat_deposit"
+    return Row(day=datetime.fromisoformat(str(entry["created_at"])).astimezone().date(),
+               amount=Decimal(str(entry["amount"])), note=joined(entry.get("description")) or said,
+               ref=joined(entry.get("id")), became=BOUGHT if trade else OWN if moved else "")
 
 
 def coin_row(entry):
@@ -152,8 +165,9 @@ class HomeAssistant(Source):
             return None
         listed = attributes.get("transactions")
         try:
-            events = bool(listed) and "timestamp" in listed[0] and "event_type" in listed[0]
-            rows = [r for r in map(event_row if events else row_of, listed or [])
+            first = listed[0] if listed else {}
+            read = event_row if "event_type" in first else cash_row if "created_at" in first else row_of
+            rows = [r for r in map(read, listed or [])
                     if r and r.amount and r.day <= date.today()]
         except (ValueError, KeyError, TypeError, InvalidOperation):
             notes.append(f"{name} has a transaction without a date or amount.")
