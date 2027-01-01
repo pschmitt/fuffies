@@ -2,6 +2,7 @@
 
 The last tests run when FUFFIES_TEST_WOOB names a folder as FUFFIES_WOOB does (`nix build .#woob`)."""
 
+import base64
 import json
 import os
 import subprocess
@@ -17,7 +18,8 @@ import pytest
 
 from fuffies.app import Problem, config_from
 from fuffies.feed import Feed
-from fuffies.sources import Failed, NeedsYou
+from fuffies.sources import Failed, Found, NeedsYou, Statement
+from fuffies.statements import original, originals
 from fuffies.store import Store
 
 before = os.environ.get("FUFFIES_WOOB")
@@ -105,6 +107,27 @@ def test_a_run(bank, monkeypatch):
     bank(FIRST, memory=again(memory)).fetch(SINCE)
     (call,) = bank.calls()
     assert call["asked"]["state"] == {"browser_state": {"cookies": "c1"}} and call["asked"]["since"] == ago(60)
+
+
+def test_statements_of_the_bank(bank, tmp_path):
+    paper = {"id": "a1", "account": "0004", "day": "2026-12-03", "content": base64.b64encode(b"%PDF-1.4 x").decode()}
+    memory = {}
+    (got,) = bank({**FIRST, "papers": [paper]}, memory=memory).fetch(SINCE).papers
+    assert (got.key, got.since, got.until) == (IBAN, date(2026, 11, 1), date(2026, 11, 30))
+    memory = again(memory)
+    bank({**FIRST, "papers": [], "lost": True}, memory=memory).fetch(SINCE)
+    assert bank.calls()[0]["asked"]["papers"]["known"] == ["a1"]
+    bank(FIRST, memory=again(memory)).fetch(SINCE)
+    assert bank.calls()[0]["asked"]["papers"] is None  # it rests for a while
+    feed = Feed(Store(tmp_path / "db"))
+    number = feed.add_source("woob", "Bank", {})
+    feed.take(number, Found(statements=[Statement(IBAN, "Compte", [])], papers=[got]))
+    feed.assign(number, IBAN, "Assets:Bank")
+    (one,) = originals(feed, "Assets:Bank", date(2026, 11, 1), date(2026, 11, 30))
+    assert original(feed, one["id"], None) == (got.name, got.content) and one["size"] == len(got.content)
+    assert not originals(feed, "Assets:Bank", date(2026, 12, 1)) and not originals(feed, "Assets:Other")
+    feed.drop_source(number)
+    assert original(feed, one["id"], None) is None
 
 
 def test_nothing_is_there_twice(bank, tmp_path):
@@ -247,6 +270,7 @@ from woob.browser.filters.json import Dict
 from woob.browser.filters.standard import CleanDecimal, CleanText, Date
 from woob.browser.pages import JsonPage, LoggedPage
 from woob.capabilities.bank import Account, CapBank, Transaction
+from woob.capabilities.bill import CapDocument, Document, Subscription
 from woob.exceptions import (ActionNeeded, ActionType, AppValidation, BrowserIncorrectPassword, BrowserUserBanned,
                              SentOTPQuestion)
 from woob.tools.backend import BackendConfig, Module
@@ -285,11 +309,23 @@ class History(LoggedPage, JsonPage):
                 return self.el.get("coming", False)
 
 
+class Papers(LoggedPage, JsonPage):
+    @method
+    class papers(DictElement):
+        class item(ItemElement):
+            klass = Document
+            obj_id = CleanText(Dict("id"))
+            obj_date = Date(Dict("day"))
+            obj_type = CleanText(Dict("type"))
+            obj_format = "pdf"
+
+
 class Browser(LoginBrowser, StatesMixin):
     BASEURL = "%(url)s"
     login = URL("/login", Said)
     accounts = URL("/accounts", Accounts)
     history = URL("/history/(?P<id>.*)", History)
+    papers = URL("/papers/(?P<id>.*)", Papers)
     __states__ = ("asked",)
 
     def __init__(self, config, *args, **kwargs):
@@ -318,7 +354,7 @@ class Browser(LoginBrowser, StatesMixin):
             raise AssertionError("text of the bank " + self.password)
 
 
-class Invented(Module, CapBank):
+class Invented(Module, CapBank, CapDocument):
     NAME, DESCRIPTION, MAINTAINER, EMAIL, LICENSE = "invented", "x", "x", "x", "LGPLv3+"
     CONFIG = BackendConfig(ValueBackendPassword("login", masked=False), ValueBackendPassword("password"),
                            ValueTransient("code"), ValueTransient("resume"), ValueTransient("request_information"))
@@ -331,6 +367,19 @@ class Invented(Module, CapBank):
         self.browser.do_login() if not self.browser.session.cookies else None
         self.browser.accounts.go()
         yield from self.browser.page.accounts()
+
+    def iter_subscription(self):
+        for number in ("%(masked)s", "99999999999"):
+            one = Subscription()
+            one.id = number
+            yield one
+
+    def iter_documents(self, subscription):
+        self.browser.papers.go(id="1")
+        yield from self.browser.page.papers()
+
+    def download_document(self, document):
+        return self.browser.open("/file/" + document.id).content
 
     def iter_history(self, account):
         self.browser.history.go(id=account.id)
@@ -358,6 +407,11 @@ class Server(BaseHTTPRequestHandler):
             self.reply([{"id": "1", "iban": IBAN, "label": "Compte  chèque", "balance": "70.10", "type": "CHECKING"},
                         {"id": "2", "iban": "", "label": "Carte", "balance": "-5", "type": "CARD"},
                         {"id": "3", "iban": "", "label": "Autre", "balance": "1", "type": "UNKNOWN"}])
+        elif self.path.startswith("/papers"):
+            self.reply([{"id": name, "day": ago(days), "type": kind} for name, days, kind in (
+                ("p1", 5, "statement"), ("p2", 35, "statement"), ("p3", 5, "RIB"), ("p4", 9000, "statement"))])
+        elif self.path.startswith("/file"):
+            self.reply(raw=b"%PDF-1.4 " + self.path.encode())
         else:
             self.reply([{"day": TODAY.isoformat(), "amount": "-5.25", "label": "KIOSQUE", "coming": True},
                         {"day": ago(-9), "amount": "-800", "label": "LOYER", "coming": True},
@@ -365,8 +419,8 @@ class Server(BaseHTTPRequestHandler):
                         {"day": ago(500), "amount": "-1", "label": "VIEUX"},
                         {"day": ago(501), "amount": "-1", "label": "PLUS VIEUX"}])
 
-    def reply(self, data, cookie=False):
-        text = json.dumps(data).encode()
+    def reply(self, data=None, cookie=False, raw=None):
+        text = raw or json.dumps(data).encode()
         self.send_response(200)
         if cookie:
             self.send_header("Set-Cookie", "session=c1")
@@ -387,7 +441,8 @@ def real(monkeypatch, tmp_path):
     (home / "modules" / "invented").mkdir(parents=True)
     (home / "bin").symlink_to(f"{REAL}/bin")
     (home / "modules" / "invented" / "__init__.py").write_text(
-        MODULE.replace("%(url)s", f"http://127.0.0.1:{server.server_port}/"))
+        MODULE.replace("%(url)s", f"http://127.0.0.1:{server.server_port}/")
+        .replace("%(masked)s", f"{IBAN[4:8]}****{IBAN[12:]}"))
     monkeypatch.setattr(woob, "HOME", str(home))
     monkeypatch.setitem(woob.BANKS, "invented", woob.Bank("Invented", 400, ".+", ".+", ""))
 
@@ -412,6 +467,13 @@ def test_the_driver_reads_accounts(real):
     # The session goes on: no second login.
     memory = again(memory)
     assert real(memory=memory).fetch(SINCE).statements and not real.server.logins
+
+
+def test_the_driver_gets_statements(real):
+    memory = {}
+    found = real(memory=memory).fetch(SINCE).papers
+    assert [(p.key, p.content) for p in found] == [(IBAN, b"%PDF-1.4 /file/p1"), (IBAN, b"%PDF-1.4 /file/p2")]
+    assert not real(memory=again(memory)).fetch(SINCE).papers and not [x for x in real.server.seen if "/file" in x]
 
 
 def test_the_driver_asks(real):

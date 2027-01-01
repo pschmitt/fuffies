@@ -182,6 +182,10 @@ is not offered.
 - **Cards.** A card with deferred debit shows up as the monthly sum on its account.
 - **History.** The first run goes back 180 days at BoursoBank and 400 at LCL, later
   ones 60 days.
+- **Statements.** Each run also downloads up to twelve PDF statements that Fuffies does
+  not have yet, the newest first and up to three years back, for [Get
+  statement](statements.md). LCL has them for current accounts only. If that fails, the
+  accounts are updated anyway and the statements are tried again a week later.
 - **Proxy.** With `proxy` set, a request that would not go through it is refused.
 - **Updates.** Woob normally downloads its bank modules and updates them by itself.
   Here it never does: it uses the modules in that folder, which the Nix package pins to

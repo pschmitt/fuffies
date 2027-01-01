@@ -69,10 +69,22 @@ class Price:
 
 
 @dataclass
+class Paper:
+    """A statement as the bank issued it."""
+
+    key: str  # of the account, as in Statement
+    name: str
+    content: bytes
+    since: date
+    until: date
+
+
+@dataclass
 class Found:
     statements: list[Statement] = field(default_factory=list)
     wallets: list[Wallet] = field(default_factory=list)
     prices: list[Price] = field(default_factory=list)
+    papers: list[Paper] = field(default_factory=list)
     note: str = ""  # one sentence worth telling, e.g. "The bank wants a new consent on 27 May."
     soon: float | None = None  # minutes until the next run, if there is more to do before the usual time
     missing: str = ""  # what did not come although the rest did, e.g. "The savings account is unavailable."

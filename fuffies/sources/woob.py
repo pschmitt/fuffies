@@ -10,6 +10,7 @@ in modules/. Without it this source does not exist.
 - With a proxy set, a request that would leave without it is refused inside that process.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -24,7 +25,8 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from . import Failed, Field, Found, NeedsYou, Row, Source, Statement
+from ..documents import read
+from . import Failed, Field, Found, NeedsYou, Paper, Row, Source, Statement
 from .fints import clean_iban, doubtful
 
 HOME = os.environ.get("FUFFIES_WOOB")
@@ -34,6 +36,7 @@ if not HOME:
 DRIVER = Path(__file__).with_name("woob_driver.py")
 RUN = 900  # seconds: BoursoBank shows each transaction on a page of its own
 AGAIN = 60  # days that every later run covers again, for late and corrected transactions
+PAPERS = {"most": 12, "days": 3 * 365}  # statements for one run, and how far back they go
 PATIENCE = 600  # seconds a bank waits for a code or an approval
 KEPT = ("SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "LOCALE_ARCHIVE", "TZDIR", "TZ")
 PROXIES = ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
@@ -124,7 +127,7 @@ class Woob(Source):
     def _drive(self, start, reply):
         proxy = self.config.get("proxy") or ""
         asked = {"module": self.config["bank"], "proxy": proxy, "state": self.memory.get("state") or {},
-                 "since": start.isoformat(),
+                 "since": start.isoformat(), "papers": self._papers_wanted(),
                  "config": {"login": self.config["user"], "password": self.config["password"], **reply}}
         with tempfile.TemporaryDirectory(prefix="fuffies-woob-") as place:
             kept = KEPT if proxy else (*KEPT, *PROXIES, *(p.upper() for p in PROXIES))
@@ -142,6 +145,27 @@ class Woob(Source):
         if not isinstance(out, dict):
             raise Failed("Unexpected response from Woob.")
         return out
+
+    def _papers_wanted(self):
+        """Nothing for a week after it went wrong: nobody should have to approve anything for it."""
+        mine, today = self.memory.setdefault("papers", {"known": []}), date.today()
+        if mine.get("lost") and today - date.fromisoformat(mine["lost"]) < timedelta(days=7):
+            return None
+        return {"known": mine["known"], "most": PAPERS["most"],
+                "since": (today - timedelta(days=PAPERS["days"])).isoformat()}
+
+    def _papers(self, bank, out):
+        mine, found = self.memory.setdefault("papers", {"known": []}), []
+        mine.pop("lost", None)
+        if out.get("lost"):
+            mine["lost"] = date.today().isoformat()
+        for p in out.get("papers") or ():
+            content, day = base64.b64decode(p["content"]), date.fromisoformat(p["day"])
+            since, until = period(content, day)
+            found.append(Paper(self.memory["keys"][p["account"]], f"{bank.title} {until:%Y-%m-%d}.pdf", content,
+                               since, until))
+            mine["known"].append(p["id"])
+        return found
 
     @staticmethod
     def _waits(out, before, reply):
@@ -181,7 +205,8 @@ class Woob(Source):
         if gone:
             missing.append(f"{bank.title} did not list: {', '.join(gone)}.")
         self.memory["last"] = today.isoformat()
-        return Found(statements=statements, note=" ".join([*notes, *missing]), missing=" ".join(missing))
+        return Found(statements=statements, papers=self._papers(bank, out), note=" ".join([*notes, *missing]),
+                     missing=" ".join(missing))
 
     # --- what went wrong ---------------------------------------------------
 
@@ -214,6 +239,20 @@ class Woob(Source):
             "proxy": "The proxy is not responding. The bank was not contacted without it.",
             "woob": "Woob could not be started. Check its installation.",
         }.get(word, f"The {bank.title} website has changed, or Woob cannot read it."))
+
+
+def period(content, day):
+    """The days a statement is about: as it says, else the month before it was issued."""
+    try:
+        said = read("statement.pdf", content).statements
+    except Failed:
+        said = []
+    since = min((s.since or min((r.day for r in s.rows), default=day) for s in said), default=None)
+    until = max((s.until or max((r.day for r in s.rows), default=day) for s in said), default=None)
+    if since and until and since <= until and abs(until - day) < timedelta(days=45):
+        return since, until
+    end = day.replace(day=1) - timedelta(days=1) if day.day <= 10 else day
+    return end.replace(day=1), end
 
 
 def refusal(bank, why):

@@ -294,7 +294,7 @@ def _span(s):
 
 
 def originals(feed, account, since=None, until=None):
-    """The files the watched folders have for an account, the newest first."""
+    """The bank's own files for an account, from the watched folders and from the bank itself, the newest first."""
     keys, out = {(s["source"], s["key"]) for s in feed.streams() if s["account"] == account}, {}
     for source in feed.sources():
         memory = source["memory"]
@@ -311,6 +311,12 @@ def originals(feed, account, since=None, until=None):
                 continue
             out[digest] = {"id": f"{source['id']}-{digest}", "name": Path(name).name, "since": first, "until": last,
                            "kind": Path(name).suffix[1:].lower(), "size": size}
+    there = {(f["since"], f["until"]) for f in out.values() if f["kind"] == "pdf"}
+    for p in feed.papers():
+        if ((p["source"], p["key"]) in keys and p["digest"] not in out and (p["since"], p["until"]) not in there
+                and not (since and p["until"] < since.isoformat()) and not (until and p["since"] > until.isoformat())):
+            out[p["digest"]] = {"id": f"bank-{p['digest']}", "kind": "pdf",
+                                **{k: p[k] for k in ("name", "since", "until", "size")}}
     # The document for people first, then what programs read.
     return sorted(sorted(out.values(), key=lambda f: f["kind"] != "pdf"), key=lambda f: f["until"], reverse=True)
 
@@ -318,6 +324,8 @@ def originals(feed, account, since=None, until=None):
 def original(feed, number, config_of):
     """(name, content) of one of them, or None. Only files a source has read, and only as it has read them."""
     source, _, digest = number.partition("-")
+    if source == "bank":
+        return feed.paper(digest)
     source = feed.source(int(source)) if source.isdigit() else None
     if not source or source["kind"] != Folder.kind:
         return None

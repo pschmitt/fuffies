@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS rows (
   payee TEXT NOT NULL, note TEXT NOT NULL, ref TEXT NOT NULL, iban TEXT NOT NULL, pending INTEGER NOT NULL,
   gone INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, became TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS rows_of ON rows (source, key);
+CREATE TABLE IF NOT EXISTS papers (
+  digest TEXT PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
+  since TEXT NOT NULL, until TEXT NOT NULL, content BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS links (booking TEXT PRIMARY KEY, live TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, price TEXT NOT NULL,
   PRIMARY KEY (currency, day));
@@ -142,7 +145,7 @@ class Feed:
         self._write(f"UPDATE sources SET {keys} WHERE id = ?", *values.values(), number)  # noqa: S608
 
     def drop_source(self, number):
-        for table in ("rows", "streams"):
+        for table in ("rows", "streams", "papers"):
             self._write(f"DELETE FROM {table} WHERE source = ?", number)  # noqa: S608
         self._write("DELETE FROM sources WHERE id = ?", number)
         self.version += 1
@@ -188,6 +191,16 @@ class Feed:
         return [Stored(r[0], date.fromisoformat(r[1]), Decimal(r[2]), *r[3:7], *map(bool, r[7:10]), r[10])
                 for r in rows]
 
+    def papers(self):
+        """The statements a source got from its bank, without their content."""
+        names = ("digest", "source", "key", "name", "since", "until", "size")
+        rows = self._read("SELECT digest, source, key, name, since, until, length(content) FROM papers")
+        return [dict(zip(names, row, strict=True)) for row in rows]
+
+    def paper(self, digest):
+        rows = self._read("SELECT name, content FROM papers WHERE digest = ?", digest)
+        return rows[0] if rows else None
+
     # --- taking in ---------------------------------------------------------
 
     def take(self, source, found, today=None):
@@ -208,6 +221,10 @@ class Feed:
             for p in found.prices:
                 self._write("INSERT OR REPLACE INTO prices VALUES (?, ?, ?)",
                             p.currency, p.day.isoformat(), str(p.price))
+            for p in found.papers:
+                self._write("INSERT OR REPLACE INTO papers VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            hashlib.sha256(p.content).hexdigest()[:32], source, p.key, p.name, p.since.isoformat(),
+                            p.until.isoformat(), p.content)
         self.version += 1
 
     def _stream(self, source, key, name, currency, wallet, balance, balance_day):

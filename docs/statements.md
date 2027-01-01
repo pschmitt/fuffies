@@ -10,6 +10,10 @@ If a [watched folder](sources.md#watched-folders) has files for the account and 
 period, they are listed first, PDF files before the others. You get the file as it is.
 Only files that the folder has read are offered, and only while their content is the same.
 
+For accounts at [BoursoBank and LCL](sources.md#boursobank-and-lcl), Fuffies also gets the
+PDF statements from the bank itself and keeps them in its database. They are listed the
+same way, unless a folder has the one for the same period.
+
 ## Made by Fuffies
 
 For every period, also without a file from the bank:

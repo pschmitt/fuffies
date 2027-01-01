@@ -3,17 +3,23 @@
     python -I woob_driver.py MODULES < question > answer
 
 The question is one JSON object: `module`, `config` (the login; codes the user gave), `proxy`, `state` (what Woob
-kept of the last run) and `since`. The answer has `accounts`, or `needs` (a person), or `error`, each as one word.
-No text of the bank or of an exception is passed on. Nothing is written to disk, and nothing is updated: Woob gets
-the modules of the folder it is given.
+kept of the last run), `since` and `papers` (which statements are there already). The answer has `accounts` and
+perhaps `papers`, or `needs` (a person), or `error`, each as one word. No text of the bank or of an exception is
+passed on. Nothing is written to disk, and nothing is updated: Woob gets the modules of the folder it is given.
 """
 
+import base64
+import hashlib
 import json
 import logging
 import os
+import re
 import sys
+import time
 from datetime import date, datetime, timedelta
 
+PAPERS = 120  # seconds for the bank's own statements, which are extra
+LARGEST = 10_000_000  # bytes of one of them
 SLACK = timedelta(days=10)  # how far out of order a bank may list its transactions
 
 
@@ -46,6 +52,12 @@ def run(modules, question):
         out = accounts(bank, date.fromisoformat(question["since"]))
     except Exception as error:
         out = said(error)
+    if "accounts" in out and question.get("papers"):
+        out["papers"] = []
+        try:
+            papers(bank, out["accounts"], question["papers"], out["papers"])
+        except Exception:
+            out["lost"] = True  # the accounts are what counts
     try:
         if bank._browser is not None:
             bank.dump_state()
@@ -147,6 +159,39 @@ def waiting(bank, found):
     # What is only announced for a later day has not happened yet.
     return [row(one, day_of(one), True) for one in coming
             if day_of(one) and day_of(one) <= date.today() and number(one.amount) is not None]
+
+
+def papers(bank, listed, asked, out):
+    """The statements the bank issued itself, the newest first. Known ones are not downloaded again."""
+    from woob.capabilities.bill import CapDocument, DocumentTypes
+    if not isinstance(bank, CapDocument):
+        return
+    until, wanted, known = time.monotonic() + PAPERS, [], set(asked["known"])
+    for subscription in list(bank.iter_subscription()):
+        owner = owner_of(text(subscription.id), listed)
+        for one in bank.iter_documents(subscription) if owner else ():
+            day, name = day_of(one), hashlib.sha256(text(one.id).encode()).hexdigest()[:16]
+            if (one.type == DocumentTypes.STATEMENT and one.format == "pdf" and day
+                    and day.isoformat() >= asked["since"] and name not in known):
+                known.add(name)
+                wanted.append((day, name, owner, one))
+    for day, name, owner, one in sorted(wanted, key=lambda w: w[:2], reverse=True)[:asked["most"]]:
+        if time.monotonic() > until:
+            break
+        content = bank.download_document(one)
+        if content and content.startswith(b"%PDF") and len(content) <= LARGEST:
+            out.append({"id": name, "account": owner, "day": day.isoformat(),
+                        "content": base64.b64encode(content).decode()})
+
+
+def owner_of(number, listed):
+    """The one account with this number. BoursoBank hides digits in the middle: 1234****5678."""
+    number = re.sub(r"[^\dA-Z*]", "", number.upper())
+    if len(number.replace("*", "")) < 6:
+        return None
+    pattern = re.compile(re.escape(number).replace(r"\*", r"\d"))
+    found = [a["id"] for a in listed if any(pattern.search(value) for value in (a["iban"].replace(" ", ""), a["id"]))]
+    return found[0] if len(found) == 1 else None
 
 
 def row(one, day, pending):
