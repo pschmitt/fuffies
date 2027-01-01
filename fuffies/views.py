@@ -20,6 +20,7 @@ from .patterns import Guess, payee_key, recurring
 from .sources.prices import coin_name
 
 NOTE = 50
+OWN_MOVE = "Transfer"  # chosen instead of a category: money between the user's own accounts
 SHARED_CATEGORY = "SharedAccount"
 SPENT, EARNED = "spent", "earned"  # filters: all that counts, like the fee in a purchase of shares
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
@@ -91,6 +92,7 @@ class Views:
         self.today = today or date.today()
         self.month = self.today.strftime("%Y-%m")
         self.origin, self.contacts = {}, {}  # by booking
+        self.moved = {}  # what a booking was before the user called it a transfer
         self.book = Book(self.decided.contacts, self.decided.accounts, logos)
         listed = [b for b in ledger.bookings if b.id not in self.live.settled]
         names = self.live.names
@@ -137,6 +139,9 @@ class Views:
             category = self.decided.rules.get((booking.kind, f"contact:{contact['id']}"))
         if category is None:
             return booking
+        if category == OWN_MOVE:
+            self.origin[booking.id], self.moved[booking.id] = "own", booking.kind
+            return replace(booking, kind="unmatched", own=True, splits=[])
         self.origin[booking.id] = "you" if chosen else "rule"
         main = max((s for s in booking.splits if s.kind == booking.kind), key=lambda s: abs(s.amount))
         return replace(booking, splits=[replace(s, category=category) if s is main else s for s in booking.splits])
@@ -679,6 +684,7 @@ class Views:
                 "sameYearSum": euro(total(x.amount for x in year)),
                 "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
                 if self.is_open(b) else [],
+                "movable": b.kind in ("expense", "income") and len(b.splits) == 1,
                 "splits": [{"kind": s.kind, "category": s.category, "name": self.category_name(s.category),
                             "amount": euro(s.amount)} for s in b.splits]}
 

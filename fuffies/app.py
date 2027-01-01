@@ -35,7 +35,7 @@ from .pictures import square
 from .runner import FILES, Runner
 from .sources import Failed
 from .store import SESSION_DAYS, Store
-from .views import SHARED_CATEGORY, Live, Views
+from .views import OWN_MOVE, SHARED_CATEGORY, Live, Views
 
 log = logging.getLogger("fuffies")
 MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])$")
@@ -257,11 +257,15 @@ async def patch_booking(request):
     booking = views.booking(request.path_params["id"])
     if booking is None:
         raise Problem(404, "transaction not found")
-    if booking.kind not in ("expense", "income") or not booking.splits:
+    kind = views.moved.get(booking.id, booking.kind)
+    if kind not in ("expense", "income") or not booking.splits and booking.id not in views.moved:
         raise Problem(409, "this transaction cannot have a category")
     data = await body_of(request)
     category = data.get("category")
-    if category is not None and category not in views.ledger.categories[booking.kind]:
+    if category == OWN_MOVE:
+        if data.get("always") or len(booking.splits) > 1:
+            raise Problem(400, "only a single transaction without parts can be marked as a transfer")
+    elif category is not None and category not in views.ledger.categories[kind]:
         raise Problem(400, "unknown category")
     before = {}
     if data.get("always"):
@@ -269,13 +273,13 @@ async def patch_booking(request):
         if not keys:
             raise Problem(409, "this transaction has no payee")
         old = old if isinstance(old, dict) else {}
-        if any(c is not None and c not in views.ledger.categories[booking.kind] for c in old.values()):
+        if any(c is not None and c not in views.ledger.categories[kind] for c in old.values()):
             raise Problem(400, "unknown category")
         rules = state.store.rules()
         with state.store.together():
             for key in keys:
-                before[key] = rules.get((booking.kind, key))
-                state.store.set_rule(booking.kind, key, old.get(key, category))
+                before[key] = rules.get((kind, key))
+                state.store.set_rule(kind, key, old.get(key, category))
     for name in views.names_of(booking):
         state.store.choose(name, None)
     if category is not None and not data.get("always"):

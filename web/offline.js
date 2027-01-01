@@ -102,7 +102,7 @@ local.read = async (path) => {
 
 /** Only a booking's category can be changed without the server. Everything else says that it needs one. */
 local.write = async (path, method, body) => {
-  if (method !== 'PATCH' || !path.startsWith('/bookings/') || body.always) return undefined;
+  if (method !== 'PATCH' || !path.startsWith('/bookings/') || body.always || body.category === 'Transfer') return undefined;
   const c = possible && await open(); const id = decodeURIComponent(path.slice(10));
   const b = c && c.bookings.find((one) => one.id === id);
   if (!b) return undefined;

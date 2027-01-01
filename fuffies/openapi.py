@@ -95,7 +95,8 @@ def document(base, shared_category):
             "/bookings/{id}": {
                 **path("One transaction", booking),
                 **path("Change its category", booking, method="patch", body={
-                    "category": {"type": ["string", "null"], "description": "null undoes the change"},
+                    "category": {"type": ["string", "null"], "description": "null undoes the change, "
+                                 "Transfer marks money between your own accounts"},
                     "always": {"type": "boolean", "description": "also for every booking with this name"},
                     "before": {"type": "object", "description": "the answer to a change for all; undoes it"}})},
             "/bookings.csv": path("The same search as a table, all rows", month, query("q"), query("category")),

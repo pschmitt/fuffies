@@ -207,3 +207,16 @@ def test_the_chart_of_a_search_is_what_its_list_adds_up_to(client):
                 assert round(m["own"] + m["shared"], 2) == listed
     both = client.get("/api/v1/bookings/months", params={"category": "Groceries"}).json()
     assert len(both) == 12 and any(m["own"] for m in both) and any(m["shared"] for m in both)
+
+
+def test_a_payment_can_be_a_transfer_between_the_own_accounts(client):
+    one = client.get("/api/v1/bookings?category=Salary").json()["bookings"][0]
+    month, path = one["date"][:7], f"/api/v1/bookings/{one['id']}"
+    before = client.get(f"/api/v1/summary?month={month}").json()["income"]
+    assert client.get(path).json()["movable"]
+    now = client.patch(path, json={"category": "Transfer"}).json()
+    assert (now["kind"], now["own"], now["changed"], now["category"]) == ("unmatched", True, "own", None)
+    assert client.get(f"/api/v1/summary?month={month}").json()["income"] == round(before - one["amount"], 2)
+    assert client.patch(path, json={"category": "Transfer", "always": True}).status_code == 400
+    assert client.patch(path, json={"category": None}).json()["category"] == "Salary"
+    assert client.get(f"/api/v1/summary?month={month}").json()["income"] == before

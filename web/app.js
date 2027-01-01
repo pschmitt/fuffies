@@ -341,7 +341,7 @@ const openBooking = once(async (id) => {
   const save = async (body, undo) => {
     try {
       const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-      toast(undo ? `${now.categoryName}${body.always ? ` for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
+      toast(body.category === 'Transfer' ? 'Marked as a transfer between your accounts.' : undo ? `${now.categoryName}${body.always ? ` for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
       await refresh(now);
     } catch (error) { problem(error); }
   };
@@ -358,7 +358,8 @@ const openBooking = once(async (id) => {
     h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), thing ? trade(thing, true) : b.note !== b.payee && b.note),
     b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
-    b.own && h('p', { class: 'small quiet' }, 'A transfer between your accounts. The other account hasn’t listed it yet.'),
+    b.own && h('p', { class: 'small quiet' }, b.changed === 'own' ? 'You marked this as a transfer between your accounts, so it is neither income nor spending.' : 'A transfer between your accounts. The other account hasn’t listed it yet.'),
+    b.changed === 'own' && h('div', { class: 'buttons' }, h('button', { class: 'chip', onclick: () => { dialog.close(); save({ category: null }); } }, 'This is not a transfer')),
     h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
     h('p', { class: 'sheet-links' },
       thing && h('a', { class: 'more', href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, onclick: () => dialog.close() }, `All ${thing.name} trades`),
@@ -368,7 +369,8 @@ const openBooking = once(async (id) => {
     editable && h('div', null,
       b.samePayee > 1 && toggle(`Use for all ${b.samePayee} transactions with this name, and for new ones`, always),
       b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))],
-      h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick))));
+      h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick)),
+      b.movable && h('div', { class: 'buttons' }, h('button', { class: 'more', onclick: () => { dialog.close(); save({ category: 'Transfer' }, { category: b.changed && b.changed !== 'rule' ? b.category : null }); } }, 'Mark as transfer between my accounts'))));
   dialog.querySelector('.sheet-top').prepend(icon(thing?.name || b.payee, thing ? thing.icon : b.icon, 'big'));
 });
 
