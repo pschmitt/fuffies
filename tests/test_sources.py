@@ -208,8 +208,9 @@ def test_a_source_with_more_to_do_goes_on_soon(start, tmp_path, monkeypatch):
         feed = client.app.state.data.feed
         number = feed.add_source("folder", "Inbox", {"path": str(tmp_path / "inbox")})
         client.post(f"/api/v1/sources/{number}/run")
-        until(client, lambda _: feed.source(number)["state"] == "ok")
-        assert 0 < feed.source(number)["due"] - time.time() <= 30
+        # It may run twice, by itself and by the request; while it runs, `due` is the usual time.
+        until(client, lambda _: feed.source(number)["state"] == "ok"
+              and 0 < feed.source(number)["due"] - time.time() <= 30)
 
 
 def test_token_for_programs_may_not_change_sources(start):
