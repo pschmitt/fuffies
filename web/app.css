@@ -299,7 +299,7 @@ details summary { cursor: pointer; font-weight: 600; min-height: var(--tap); dis
 .chart .cursor { stroke: var(--ink); stroke-width: 1.5; }
 .chart .dot { stroke: var(--ground); stroke-width: 2; }
 dialog .chart .dot { stroke: var(--sheet); }
-.reader { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; margin: 8px 0 12px; }
+.reader { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; max-width: 420px; margin: 8px auto 12px; }
 .reader .told { text-align: center; display: grid; font-variant-numeric: tabular-nums; }
 .reader .told b { font-size: 1.25rem; line-height: 1.3; }
 .reader .key { grid-column: 1 / -1; justify-content: center; margin-top: 4px; }
