@@ -3,6 +3,7 @@ import { icons } from './art.js';
 import { call, count, dayFull, h, number } from './lib.js';
 import { icon } from './icon.js';
 import { app, attempt, field, problem, sheet, toast, toggle } from './ui.js';
+import { pairs, select } from './select.js';
 
 const KINDS = [['company', 'Business'], ['person', 'Person'], ['own', 'You']];
 const MATCHES = [['name', 'Name'], ['text', 'Name contains'], ['iban', 'IBAN']];
@@ -60,12 +61,12 @@ function logoField(logo, { logos, search }) {
 /** `contact` without an id is a new one. */
 export function openContact(contact, data, done = () => app.refresh(null, true)) {
   const name = h('input', { id: 'name', required: true, maxlength: 80, autocomplete: 'off', value: contact.name || '' });
-  const kind = h('select', { id: 'kind' }, KINDS.map(([value, title]) => h('option', { value, selected: value === contact.kind }, title)));
+  const kind = select({ id: 'kind' }, pairs(KINDS), contact.kind);
   const picture = pictureField(contact.name || '?', contact.icon, contact.picture);
   const logo = logoField(contact.logo || '', data);
   const list = h('ul', { class: 'matches' });
   const said = h('p', { class: 'small quiet', role: 'status' });
-  const read = () => [...list.children].map((line) => ({ kind: line.querySelector('select').value, value: line.querySelector('input').value.trim() })).filter((m) => m.value);
+  const read = () => [...list.children].map((line) => ({ kind: line.querySelector('.select').value, value: line.querySelector(':scope > input').value.trim() })).filter((m) => m.value);
   let timer; let asked = 0;
   const look = () => {
     clearTimeout(timer);
@@ -84,7 +85,7 @@ export function openContact(contact, data, done = () => app.refresh(null, true))
   };
   const line = (match, focus) => {
     const value = h('input', { 'aria-label': 'Value', autocomplete: 'off', spellcheck: 'false', placeholder: HINTS[match.kind], value: match.value, oninput: look });
-    const how = h('select', { 'aria-label': 'Match by', onchange: () => { value.placeholder = HINTS[how.value]; look(); } }, MATCHES.map(([id, title]) => h('option', { value: id, selected: id === match.kind }, title)));
+    const how = select({ 'aria-label': 'Match by', onchange: () => { value.placeholder = HINTS[how.value]; look(); } }, pairs(MATCHES), match.kind);
     const item = h('li', null, how, value, h('button', { type: 'button', class: 'more', 'aria-label': `Remove rule ${match.value}`, onclick: () => { item.remove(); look(); } }, 'Remove'));
     list.append(item);
     if (focus) value.focus();

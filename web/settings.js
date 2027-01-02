@@ -4,6 +4,7 @@ import { icon, setMe } from './icon.js';
 import { Away, call, count, euros, h, local } from './lib.js';
 import { choose, copied, possible, wanted } from './offline.js';
 import { app, attempt, entry, field, figureField, once, problem, segments, sheet, toast, toggle } from './ui.js';
+import { categoryOption, select } from './select.js';
 
 export const look = () => { document.documentElement.dataset.look = localStorage.getItem('look') || ''; };
 const when = (seconds) => new Date(seconds * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -40,7 +41,7 @@ function openAccess(tokens, changed) {
 
 /** One rule: another category, or none. `rule.payees` are all the names of one contact. */
 function openRule(rule, categories, done) {
-  const select = h('select', { id: 'category' }, categories[rule.kind].filter((c) => c.id !== 'Uncategorized').map((c) => h('option', { value: c.id, selected: c.id === rule.category }, c.name)));
+  const category = select({ id: 'category' }, categories[rule.kind].filter((c) => c.id !== 'Uncategorized').map(categoryOption), rule.category);
   const put = async (category) => { for (const payee of rule.payees) await call('/rules', { method: category ? 'PUT' : 'DELETE', body: { kind: rule.kind, payee, category } }); };
   const change = once(async (category, said) => {
     if (!await attempt(() => put(category))) return;
@@ -49,7 +50,7 @@ function openRule(rule, categories, done) {
   });
   const dialog = sheet('Edit rule',
     h('p', { class: 'via' }, icon(rule.name, rule.icon), h('strong', null, rule.name)),
-    h('form', { onsubmit: (event) => { event.preventDefault(); if (select.value === rule.category) dialog.close(); else change(select.value, 'Rule saved.'); } },
+    h('form', { onsubmit: (event) => { event.preventDefault(); if (category.value === rule.category) dialog.close(); else change(category.value, 'Rule saved.'); } },
       field('Category', select, rule.count ? `Used for ${count(rule.count, 'transaction')} so far and for all new ones. Categories you chose for a single transaction stay.` : 'No transactions use this rule at the moment.'),
       rule.count > 0 && h('div', { class: 'buttons' }, h('a', { class: 'more', href: rule.contact ? `/bookings?contact=${rule.contact}` : `/bookings?q=${encodeURIComponent(rule.payees[0])}` }, 'View transactions')),
       h('div', { class: 'buttons' }, h('button', { class: 'go' }, 'Save'), h('button', { type: 'button', class: 'plain', onclick: () => change(null, `Rule for ${rule.name} deleted.`) }, 'Delete rule'))));

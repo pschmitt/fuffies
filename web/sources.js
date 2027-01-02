@@ -3,12 +3,14 @@ import { icons } from './art.js';
 import { icon } from './icon.js';
 import { Away, BASE, busy, call, cents, count, dayFull, dayShort, h, number } from './lib.js';
 import { app, attempt, field, glyph, problem, sheet, toast } from './ui.js';
+import { accountOption, option, pairs, select } from './select.js';
 
 // What stands for a kind of source until its logo is there.
 const DRAWN = {
   files: icons.upload, folder: icons.folder, mail: icons.mail, bichon: icons.archive, bills: icons.receipt, prices: icons.wealth, homeassistant: icons.house,
   fints: icons.bank, enablebanking: icons.bank, woob: icons.bank, browser: icons.globe, bitcoin: icons.wallet, monero: icons.wallet, coinbase: icons.wallet,
 };
+const FILED = { files: 'files', folder: 'files', mail: 'files', bichon: 'files', bills: 'files', prices: 'prices' };
 const face = (kind, name, src, size) => icon(name, src, size, DRAWN[kind] || icons.sources);
 
 const ago = (seconds) => {
@@ -67,7 +69,7 @@ function values(kind, now = {}) {
     const id = `f-${f.name}`;
     const old = now[f.name] ?? f.default;
     const more = { id, required: f.needed && !(f.kind === 'secret' && now.id) };
-    if (f.choices.length) return [f, h('select', more, f.choices.map(([value, name]) => h('option', { value, selected: value === old }, name)))];
+    if (f.choices.length) return [f, select(more, pairs(f.choices), old)];
     if (f.kind === 'lines' || (f.kind === 'secret' && f.hint.includes('BEGIN'))) return [f, h('textarea', { ...more, rows: 4, spellcheck: 'false', value: old })];
     return [f, h('input', { ...more, value: old, autocomplete: f.kind === 'secret' ? 'new-password' : 'off', spellcheck: 'false',
       type: { secret: 'password', number: 'number' }[f.kind] || 'text', placeholder: f.kind === 'secret' && now.id ? 'Unchanged' : null })];
@@ -126,32 +128,31 @@ function place(source, stream, accounts, again) {
     again();
   };
   const choose = () => {
-    const option = (value, text) => h('option', { value, selected: value === stream.account }, text);
-    const select = h('select', { 'aria-label': `Account for ${stream.name}`, required: true, onchange: check },
-      stream.account === null && h('option', { value: '' }, 'Choose an account'),
+    const which = select({ 'aria-label': `Account for ${stream.name}`, onchange: () => check() }, [
+      stream.account === null && option('', 'Choose an account', icons.ask),
       stream.wallet
-        ? [option(stream.key, 'Separate account'), others.filter((a) => a.invested || a.id === stream.account).map((a) => option(a.id, `Part of ${a.title}`))]
-        : [others.map((a) => option(a.id, a.shared ? `${a.title}, shared` : a.title)),
-          stream.account && !others.some((a) => a.id === stream.account) && option(stream.account, stream.account),
-          h('option', { value: 'new' }, 'New account')],
-      h('option', { value: 'none', selected: stream.account === '' }, 'Ignore'));
+        ? [option(stream.key, 'Separate account', icons.wallet), ...others.filter((a) => a.invested || a.id === stream.account).map((a) => accountOption(a, `Part of ${a.title}`))]
+        : [...others.map((a) => accountOption(a, a.shared ? `${a.title}, shared` : a.title)),
+          stream.account && !others.some((a) => a.id === stream.account) && option(stream.account, stream.account, icons.bank),
+          option('new', 'New account', icons.plus)],
+      option('none', 'Ignore', icons.off)], stream.account === '' ? 'none' : stream.account ?? '');
     const button = h('button', { class: 'go', disabled: true }, 'Save');
-    const now = select.value;
+    const now = which.value;
     const date = h('input', { type: 'date', value: stream.closed ?? '', max: new Date().toISOString().slice(0, 10), oninput: check });
     const ended = h('label', { class: 'small' }, 'Closed on (optional)', date);
     // The ledger knows when its own accounts were closed.
-    const separate = () => select.value === 'new' || select.value && select.value !== 'none' && !others.find((a) => a.id === select.value)?.inLedger;
+    const separate = () => which.value === 'new' || which.value && which.value !== 'none' && !others.find((a) => a.id === which.value)?.inLedger;
     function check() {
       ended.hidden = stream.wallet || !separate();
-      button.disabled = !select.value || select.value === now && (ended.hidden || date.value === (stream.closed ?? ''));
+      button.disabled = !which.value || which.value === now && (ended.hidden || date.value === (stream.closed ?? ''));
     }
     check();
     box.replaceChildren(h('form', { class: 'choice', onsubmit: (event) => {
       event.preventDefault();
       const word = stream.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
-      save({ none: '', new: `Assets:${word || 'Bank'}:Account` }[select.value] ?? select.value, ended.hidden ? null : date.value);
-    } }, select, ended, h('div', { class: 'buttons' }, button, h('button', { type: 'button', class: 'plain', onclick: () => { box.replaceChildren(...shown); box.querySelector('.more')?.focus(); } }, 'Cancel'))));
-    select.focus();
+      save({ none: '', new: `Assets:${word || 'Bank'}:Account` }[which.value] ?? which.value, ended.hidden ? null : date.value);
+    } }, which, ended, h('div', { class: 'buttons' }, button, h('button', { type: 'button', class: 'plain', onclick: () => { box.replaceChildren(...shown); box.querySelector('.more')?.focus(); } }, 'Cancel'))));
+    which.focus();
   };
   const hint = stream.account === null && stream.suggest && others.find((a) => a.id === stream.suggest);
   const shown = [
@@ -215,23 +216,32 @@ function streams(source, accounts, again) {
     folded(`${count(rest.length, 'old account')}`, rest)];
 }
 
+/** A source as a card of its own. What it brings in is inside, and opens by itself when it needs somebody. */
 function card(source, kind, accounts, again) {
-  const [drawn, state, tone] = source.busy ? [icons.refresh, 'Updating…', 'turning']
+  const files = source.kind === 'files'; const all = source.streams; const loose = all.filter((s) => s.account === null && !s.wallet).length;
+  const [drawn, state, tone] = !kind && !files ? [icons.off, 'Not available on this server', ''] : source.busy ? [icons.refresh, 'Updating…', 'turning']
     : source.state === 'failed' ? [icons.alert, `Update failed ${ago(source.ran)}`, 'bad'] : source.question ? [icons.ask, 'Waiting for you', 'bad']
-      : source.ran ? [icons.check, `Updated ${ago(source.ran)}`, 'fine'] : [icons.clock, 'Not updated yet', ''];
-  const files = source.kind === 'files';
-  return h('section', { class: 'source' },
-    h('header', { class: 'source-top' }, face(source.kind, source.name, source.icon, 'large'),
-      h('div', null, h('h2', null, source.name), !files && h('p', { class: 'small quiet' }, glyph(kind ? drawn : icons.off, kind ? tone : ''), kind ? state : 'This type of source is not available on this server.', source.fixed && ', configured on the server')),
-      !files && h('span', { class: 'tools' },
-      kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST' })).then(again) }, glyph(icons.refresh), 'Update now'),
-      source.renews && kind && h('button', { class: 'more', disabled: source.busy, onclick: () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body: { renew: true } })).then(again) }, glyph(icons.shield), 'Renew consent'),
-      !source.fixed && kind && h('button', { class: 'more', onclick: () => form(kind, source, again) }, glyph(icons.edit), 'Edit'))),
-    source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
-    source.state === 'ok' && source.message && h('p', { class: 'small' }, source.message),
-    source.question && !source.busy && question(source, again),
-    ...streams(source, accounts, again));
+      : source.ran ? [icons.check, `Updated ${ago(source.ran)}`, 'fine'] : [icons.clock, files ? 'Added by you' : 'Not updated yet', ''];
+  const run = (body) => () => attempt(() => call(`/sources/${source.id}/run`, { method: 'POST', body })).then(again);
+  const tools = !files && kind && h('div', { class: 'tools' },
+    h('button', { class: 'more', disabled: source.busy, onclick: run() }, glyph(icons.refresh), 'Update now'),
+    source.renews && h('button', { class: 'more', disabled: source.busy, onclick: run({ renew: true }) }, glyph(icons.shield), 'Renew consent'),
+    !source.fixed && h('button', { class: 'more', onclick: () => form(kind, source, again) }, glyph(icons.edit), 'Edit'));
+  return h('details', { class: 'source', 'data-id': source.id, 'data-asks': String(source.state === 'failed' || Boolean(source.question) || loose > 0), open: source.state === 'failed' || Boolean(source.question) || loose > 0 },
+    h('summary', null, face(source.kind, source.name, source.icon, 'large'),
+      h('span', { class: 'names' }, h('h3', null, source.name), h('span', { class: 'small quiet' }, glyph(drawn, tone), state)),
+      h('span', { class: 'many' }, all.length > 0 && h('span', { class: 'small' }, count(all.length, 'account')), loose > 0 && h('span', { class: 'small warn' }, `${loose} to assign`)),
+      h('span', { class: 'glyph turn', art: icons.next })),
+    h('div', { class: 'inside' },
+      source.state === 'failed' && !source.busy && h('p', { class: 'warn' }, source.message),
+      source.state === 'ok' && source.message && h('p', { class: 'small' }, source.message),
+      source.question && !source.busy && question(source, again),
+      kind && h('p', { class: 'small quiet' }, kind.about, source.fixed && ' Configured on the server.'),
+      tools,
+      all.length > 0 && h('div', { class: 'gives' }, h('h4', null, `Accounts from ${source.name}`), ...streams(source, accounts, again))));
 }
+
+const GROUPS = [['Banks and services', (kind) => !(kind in FILED)], ['Files and email', (kind) => FILED[kind] === 'files'], ['Prices', (kind) => FILED[kind] === 'prices']];
 
 // --- the page --------------------------------------------------------------
 
@@ -257,8 +267,9 @@ export async function sourcesView(main, current) {
     const typing = main.querySelector('.choice') || (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
     if (now !== last && !(typing && last)) {
       last = now;
-      const folds = () => [...main.querySelectorAll('.source')].flatMap((n, i) => [...n.querySelectorAll('details')].map((d, k) => [`${i}-${k}`, d]));
-      const unfolded = new Set(folds().filter(([, d]) => d.open).map(([id]) => id));
+      // A card keeps what the user opened or closed, unless it starts to need them.
+      const folds = () => [...main.querySelectorAll('.source')].flatMap((n) => [n, ...n.querySelectorAll('details')].map((d, k) => [`${n.dataset.id}-${k}`, d]));
+      const before = new Map(folds().map(([id, d]) => [id, [d.open, d.dataset.asks]]));
       app.attention();
       const kinds = Object.fromEntries(data.kinds.map((k) => [k.kind, k]));
       const order = { asks: 0, failed: 1 };
@@ -268,8 +279,9 @@ export async function sourcesView(main, current) {
         h('header', { class: 'page-top' }, h('h1', null, 'Data sources'),
           h('button', { class: 'go', onclick: () => choose(data.kinds, again) }, glyph(icons.plus), 'Add data source')),
         uploads.enabled && drop(uploads, again) || '',
-        ...list.map((s) => card(s, kinds[s.kind], accounts, again)));
-      for (const [id, d] of folds()) if (unfolded.has(id)) d.open = true;  // a new answer must not close what you read
+        ...GROUPS.map(([title, mine]) => [title, list.filter((s) => mine(s.kind))]).filter(([, some]) => some.length)
+          .map(([title, some]) => h('section', { class: 'sources' }, h('h2', null, title), ...some.map((s) => card(s, kinds[s.kind], accounts, again)))));
+      for (const [id, d] of folds()) { const [open, asks] = before.get(id) || []; if (open !== undefined && asks === d.dataset.asks) d.open = open; }
     }
     const busy = data.sources.some((s) => s.busy) || uploads.files.some((f) => f.state === 'waiting');
     timer = setTimeout(again, busy ? 1500 : 30000);

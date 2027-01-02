@@ -1,6 +1,8 @@
 // The filters of the transactions: when, how much, who, what.
 import { amountOf, call, count, dayNear, euros, h } from './lib.js';
 import { field, figureField, problem, sheet } from './ui.js';
+import { icons } from './art.js';
+import { accountOption, categoryOption, option, pairs, select } from './select.js';
 
 export const TYPES = { spent: 'Spent', earned: 'Income', expense: 'Spent', income: 'Income', shared: 'To shared account', invest: 'Invested', transfer: 'Transfers' };
 const exact = (value) => (Number(value) % 1 ? new Intl.NumberFormat(navigator.language, { style: 'currency', currency: 'EUR' }).format(value) : euros(Number(value)));
@@ -31,19 +33,18 @@ export async function openFilter(params, categories, change) {
   const first = (key) => params.get(key) || (month && iso(key === 'since' ? new Date(year, number - 1, 1) : new Date(year, number, 0))) || '';
   const since = h('input', { type: 'date', id: 'since', value: first('since') }); const until = h('input', { type: 'date', id: 'until', value: first('until') });
   const [min, max] = [params.get('min'), params.get('max')];
-  const option = (chosen) => ([value, name]) => h('option', { value, selected: value === (chosen || '') }, name);
-  const how = h('select', { id: 'how' }, [['', 'Any amount'], ['is', 'Exactly'], ['min', 'At least'], ['max', 'At most'], ['both', 'Between']].map(option(min && max ? (Number(min) === Number(max) ? 'is' : 'both') : min ? 'min' : max && 'max')));
+  const how = select({ id: 'how' }, pairs([['', 'Any amount'], ['is', 'Exactly'], ['min', 'At least'], ['max', 'At most'], ['both', 'Between']]), min && max ? (Number(min) === Number(max) ? 'is' : 'both') : min ? 'min' : max ? 'max' : '');
   const low = figureField({ id: 'low', 'aria-label': 'Amount in euros', placeholder: '0.00', value: min ? Number(min) : how.value === 'max' ? Number(max) : null, oninput: () => later() });
   const high = figureField({ id: 'high', 'aria-label': 'Highest amount in euros', placeholder: '0.00', value: how.value === 'both' ? Number(max) : null, oninput: () => later() });
   const and = h('span', { class: 'quiet' }, 'and'); const fields = h('div', { class: 'between' }, low, and, high);
   const name = h('input', { id: 'name', autocomplete: 'off', maxlength: 100, placeholder: 'For example Amazon', value: params.get('name') || '' });
   const open = params.get('open') ? 'open' : params.get('category');
-  const group = (title, list) => h('optgroup', { label: title }, list.filter((c) => c.id !== 'Uncategorized').map((c) => option(open)([c.id, c.name])));
-  const category = h('select', { id: 'category' }, option(open)(['', 'All categories']), option(open)(['open', 'Uncategorized']), group('Spending', categories.expense), group('Income', categories.income));
+  const group = (title, list) => ({ group: title, options: list.filter((c) => c.id !== 'Uncategorized').map(categoryOption) });
+  const category = select({ id: 'category' }, [option('', 'All categories', icons.tag), option('open', 'Uncategorized', icons.ask), group('Spending', categories.expense), group('Income', categories.income)], open ?? '');
   const kinds = { expense: 'spent', income: 'earned' }[params.get('kind')] || params.get('kind');
-  const kind = h('select', { id: 'kind' }, [['', 'All types'], ...['spent', 'earned', 'shared', 'invest', 'transfer'].map((k) => [k, TYPES[k]])].map(option(kinds)));
-  const account = h('select', { id: 'account' }, [['', 'All accounts'], ...accounts.map((a) => [a.id, a.title])].map(option(params.get('account'))));
-  const scope = h('select', { id: 'scope' }, [['', 'Personal and shared'], ['own', 'Personal'], ['shared', 'Shared']].map(option(params.get('scope'))));
+  const kind = select({ id: 'kind' }, pairs([['', 'All types'], ...['spent', 'earned', 'shared', 'invest', 'transfer'].map((k) => [k, TYPES[k]])], { '': icons.bookings, spent: icons.receipt, earned: icons.month, shared: icons.people, invest: icons.wealth, transfer: icons.refresh }), kinds ?? '');
+  const account = select({ id: 'account' }, [option('', 'All accounts', icons.wallet), ...accounts.map((a) => accountOption(a))], params.get('account') ?? '');
+  const scope = select({ id: 'scope' }, pairs([['', 'Personal and shared'], ['own', 'Personal'], ['shared', 'Shared']]), params.get('scope') ?? '');
   const figure = (input) => { const n = input.value.trim() ? amountOf(input.value) : NaN; return Number.isNaN(n) ? null : String(n); };
 
   const wanted = () => {

@@ -56,7 +56,7 @@ export function sheet(title, ...children) {
   };
   let pressed = false; // text dragged out of a field is no wish to close
   const close = h('button', { class: 'icon', 'aria-label': 'Close', art: icons.close, onclick: () => dialog.close() });
-  const dialog = h('dialog', { 'aria-label': title, onpointerdown: (event) => { pressed = outside(event); }, onclick: (event) => pressed && outside(event) && dialog.close() },
+  const dialog = h('dialog', { 'aria-label': title, onpointerdown: (event) => { pressed = outside(event) && !dialog.querySelector('.popup'); }, onclick: (event) => pressed && outside(event) && dialog.close() },
     h('div', { class: 'sheet-top' }, h('h2', null, title), close), ...children);
   dialog.addEventListener('close', () => {
     const said = dialog.querySelector('.toast');

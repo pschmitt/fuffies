@@ -48,3 +48,10 @@
   details[open]::details-content { block-size: auto; }
   .door img { animation: perch .6s var(--soft) both; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .popup:popover-open { animation: unfold .16s var(--soft); }
+  @media (max-width: 639px) { .popup:popover-open { animation: rise-up .22s var(--soft); } }
+}
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes rise-up { from { opacity: 0; transform: translateY(40px); } }

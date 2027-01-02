@@ -5,6 +5,7 @@ import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
 import { loansPart } from './loans.js';
 import { EVERY, app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast, way } from './ui.js';
+import { accountOption, option, select } from './select.js';
 
 
 function fixedCosts(fixed) {
@@ -58,8 +59,7 @@ function openGoal(accounts, goal = {}) {
   const name = h('input', { id: 'goal', required: true, maxlength: 80, placeholder: 'For example a new bicycle', value: goal.name ?? '' });
   const target = figureField({ id: 'target', min: 1, required: true, value: goal.target });
   const due = h('input', { id: 'due', type: 'date', value: goal.due ?? '' });
-  const account = h('select', { id: 'from' }, h('option', { value: '' }, 'All cash accounts'),
-    accounts.filter((a) => !a.closed && !a.invested && a.balance).map((a) => h('option', { value: a.id, selected: a.id === goal.account }, a.title)));
+  const account = select({ id: 'from' }, [option('', 'All cash accounts', icons.wallet), ...accounts.filter((a) => !a.closed && !a.invested && a.balance).map((a) => accountOption(a))], goal.account);
   const send = once(async (method, path, body, done) => { if (await attempt(() => call(path, { method, body }), done)) { dialog.close(); app.route(); } });
   const { id, saved, perMonth, ...before } = goal;
   const remove = async () => {

@@ -5,6 +5,7 @@ import { icon } from './icon.js';
 import { asTyped, Away, call, cents, compact, count, dayFull, dayShort, euros, h, load, monthName, monthYear, rateOf, s, written } from './lib.js';
 import { Schedule, whatIf } from './loan.js';
 import { app, attempt, big, draw, field, figureField, head, problem, sheet, toggle } from './ui.js';
+import { accountOption, categoryOption, option, select } from './select.js';
 
 const plainRate = written({ maximumFractionDigits: 6 });
 const percent = (value) => `${plainRate(value)} %`;
@@ -20,9 +21,9 @@ const input = (props) => { serial += 1; return h('input', { id: `loan-${serial}`
 const money = (value, props) => { serial += 1; return figureField({ id: `loan-${serial}`, value, ...props }); };
 const rateField = (value, props) => money(value, { read: rateOf, max: 50, ...props });
 const day = (value, props) => input({ type: 'date', value: value ?? '', ...props });
-const choice = (options, chosen, props) => {
+const choice = (options, chosen, props, made = option) => {
   serial += 1;
-  return h('select', { id: `loan-${serial}`, ...props }, Object.entries(options).map(([value, name]) => h('option', { value, selected: value === String(chosen) }, name)));
+  return select({ id: `loan-${serial}`, ...props }, Object.entries(options).map(([value, name]) => made(value, name)), String(chosen));
 };
 /** What a field says, null as long as that is nothing or no possible figure. */
 const amount = (node) => (node.validity.customError ? null : node.figure());
@@ -353,8 +354,8 @@ export async function openTerms(old = {}, id = null) {
   const paidOut = day(old.paidOut); const days = choice({ 365: 'Actual days, 365 per year (France)', 360: '30-day months, 360 days per year (Germany)' }, old.days || '365'); const only = money(old.interestOnly || 0, { inputmode: 'numeric' });
   const insurance = money(old.insurance || 0); const apart = h('input', { type: 'checkbox', checked: old.insuranceApart }); const fees = money(old.fees || 0); const costs = money(old.costs || 0);
   const names = (list, chosen) => ({ '': 'Any', ...Object.fromEntries(list), ...(chosen && !list.some(([one]) => one === chosen) ? { [chosen]: chosen } : {}) });
-  const category = choice(names(categories.expense.map((c) => [c.id, c.name]), m.category), m.category ?? '');
-  const account = choice(names(accounts.filter((a) => !a.invested).map((a) => [a.id, a.title || (a.bank === a.name ? a.bank : `${a.bank} ${a.name}`)]), m.account), m.account ?? '');
+  const category = choice(names(categories.expense.map((c) => [c.id, c.name]), m.category), m.category ?? '', {}, (value, name) => (value ? categoryOption({ id: value, name }) : option(value, name)));
+  const account = choice(names(accounts.filter((a) => !a.invested).map((a) => [a.id, a.title || (a.bank === a.name ? a.bank : `${a.bank} ${a.name}`)]), m.account), m.account ?? '', {}, (value, name) => { const a = accounts.find((one) => one.id === value); return a ? accountOption(a, name) : option(value, name); });
   const words = text(m.text); const low = money(m.low); const high = money(m.high); const note = h('p', { class: 'warn', role: 'alert' });
   const read = () => ({
     ...old, name: name.value, lender: lender.value, amount: amount(euro), rate: amount(rate), first: first.value, months: by.value === 'months' ? amount(months) : null, payment: by.value === 'payment' ? amount(payment) : null,
