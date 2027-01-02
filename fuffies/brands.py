@@ -342,6 +342,7 @@ iassure.com iassure
 nixos.org nixos
 softwareheritage.org softwareheritage
 hansainvest.com hansainvest
+kgal.de kgal
 supermarchesmatch.fr supermarchematch supermarchematc
 burton.com burton
 lebara.com lebara
