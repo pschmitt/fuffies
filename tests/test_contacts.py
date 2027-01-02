@@ -111,7 +111,7 @@ def test_a_contact_renames_everywhere_but_not_the_bank(start):
     assert (one["payee"], one["bankName"], one["contact"]) == ("Reading Room", "Paper Lantern Books", number)
     assert client.get(f"/api/v1/bookings?contact={number}").json()["total"] == before["total"]
     table = client.get("/api/v1/bookings.csv?q=lantern").text.splitlines()
-    assert "Reading Room" in table[1] and table[1].endswith("Paper Lantern Books")
+    assert "Reading Room" in table[1] and table[1].endswith("Paper Lantern Books,")  # no comments
     contact(client, "Landlord", ("name", "Harbour Homes"))
     fixed = client.get("/api/v1/plan").json()["fixed"]["items"]
     assert next(r for r in fixed if r["payee"] == "Landlord")["key"] == "harbour homes"

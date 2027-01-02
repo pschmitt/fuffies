@@ -45,6 +45,18 @@ function means(word, b, parts, titles) {
   return word.length > 2 && parts.some((id) => titles[id]?.some((part) => part.startsWith(word)));
 }
 
+const sum = (list) => Math.round(list.reduce((all, b) => all + b.amount * 100, 0)) / 100;
+
+/** The same as `Views.history`: what a regular payment cost each time. */
+function history(b) {
+  const series = copy.regular?.find((one) => one.ids.includes(b.id)); if (!series) return null;
+  const ids = new Set(series.ids); const sign = b.kind === 'income' ? 1 : -1; const now = new Date();
+  const past = copy.bookings.filter((one) => ids.has(one.id)).sort((x, y) => series.ids.indexOf(x.id) - series.ids.indexOf(y.id));
+  const since = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return { every: series.every, since: past[0].date, count: past.length, total: sign * sum(past), lastYear: sign * sum(past.filter((one) => one.date > since)),
+    payments: past.map((one) => ({ id: one.id, date: one.date, amount: sign * one.amount })) };
+}
+
 /** How much of a booking is spending or income: cents. */
 const COUNTS = { spent: ['expense', 'shared'], earned: ['income'] };
 const counted = (b, kind) => Math.round((b.counts ? b.counts[kind] : COUNTS[kind].includes(b.kind) ? Math.abs(b.amount) * (b.amount < 0 === (kind === 'spent') ? 1 : -1) : 0) * 100);
@@ -62,10 +74,11 @@ function search(c, q) {
     if ((least && Math.abs(b.amount) < Number(least)) || (most && Math.abs(b.amount) > Number(most))) return false;
     if (named.length && !named.every((word) => `${b.payee} ${b.bankName || ''} ${b.traded?.name || ''}`.toLowerCase().includes(word))) return false;
     if (contact && b.contact !== Number(contact)) return false;
+    if (q.get('commented') === '1' && !b.comments) return false;
     if (q.get('open') === '1' && !(['expense', 'income'].includes(b.kind) && parts.includes('Uncategorized'))) return false;
     if (category && !(category === 'SharedAccount' ? b.kind === 'shared' : parts.includes(category))) return false;
     const amount = Math.abs(b.amount).toFixed(2);
-    const hay = words.length ? `${b.payee} ${b.bankName || ''} ${b.traded?.name || ''} ${b.note} ${amount} ${amount.replace('.', ',')}`.toLowerCase() : '';
+    const hay = words.length ? `${b.payee} ${b.bankName || ''} ${b.traded?.name || ''} ${b.note} ${b.comments?.map((c) => c.text).join(' ') || ''} ${amount} ${amount.replace('.', ',')}`.toLowerCase() : '';
     return words.every((word) => hay.includes(word) || means(word, b, parts, titles));
   });
   const offset = Number(q.get('offset') || 0); const limit = Number(q.get('limit') || 60);
@@ -94,7 +107,11 @@ local.read = async (path) => {
   if (pathname.startsWith('/bookings/')) {
     const b = c.bookings.find((one) => one.id === decodeURIComponent(pathname.slice(10)));
     const accountList = b?.accounts.map((id) => { const a = c.accounts.find((one) => one.id === id); return { id, title: a?.title || id, icon: a?.icon }; });
-    return b && { ...changed(b), accountList, samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [], bills: [], history: null };
+    if (!b) return b;
+    const name = (one) => (one.contact ? `contact ${one.contact}` : one.payee.toLowerCase());
+    const same = b.payee || b.contact ? copy.bookings.filter((one) => one.kind === b.kind && name(one) === name(b)) : [b];
+    const year = same.filter((one) => one.date.slice(0, 4) === b.date.slice(0, 4));
+    return { ...changed(b), accountList, samePayee: same.length, sameYear: year.length, sameYearSum: sum(year), guesses: [], splits: [], bills: [], history: history(b) };
   }
   const loan = /^\/loans\/(\d+)(\/schedule)?$/.exec(pathname);
   if (loan) {

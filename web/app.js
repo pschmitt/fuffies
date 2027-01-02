@@ -6,6 +6,7 @@ import {
 } from './lib.js';
 import { openBill } from './bill.js';
 import { contactOf, contactsView } from './contacts.js';
+import { remarks } from './comments.js';
 import { openFilter, spans, sums, TYPES } from './filter.js';
 import { find } from './find.js';
 import { icon, setMe } from './icon.js';
@@ -144,6 +145,7 @@ async function showContacts(params, mine) {
 async function portrait() {
   try {
     const me = await call('/me');
+    app.author = me.author;
     if (setMe(me) && me.icon && !document.querySelector('dialog[open]')) route();
     const button = document.querySelector('.bar [aria-label="Settings"]');
     if (me.icon) button?.replaceChildren(icon(me.name, me.icon, 'round'));
@@ -310,6 +312,7 @@ async function showBookings(params, mine) {
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
       (params.get('since') || params.get('until')) && chip(spans(params), true, () => change({ since: null, until: null })),
       (params.get('min') || params.get('max')) && chip(sums(params), true, () => change({ min: null, max: null })),
+      params.get('commented') && chip('With comments', true, () => change('commented')),
       params.get('name') && chip(`Name: ${params.get('name')}`, true, () => change('name')),
       params.get('kind') && chip(TYPES[params.get('kind')] || params.get('kind'), true, () => change('kind')),
       account && chip(titles.account || 'Account', true, () => change('account')),
@@ -318,7 +321,7 @@ async function showBookings(params, mine) {
       chip('Personal', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
       chip('Shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
     ].filter(Boolean));
-    const set = ['month', 'since', 'min', 'name', 'category', 'kind', 'account', 'contact', 'open', 'scope'].filter((key) => params.get(key) || params.get({ since: 'until', min: 'max' }[key])).length;
+    const set = ['month', 'since', 'min', 'name', 'category', 'kind', 'account', 'contact', 'open', 'scope', 'commented'].filter((key) => params.get(key) || params.get({ since: 'until', min: 'max' }[key])).length;
     filter.classList.toggle('set', set > 0); filter.setAttribute('aria-label', set ? `Filter, ${set} active` : 'Filter');
     if (held) ([...bar.children].find((one) => one.textContent === held) || bar.firstChild).focus();
   };
@@ -374,6 +377,7 @@ const openBooking = once(async (id) => {
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick)),
       b.movable && h('ul', { class: 'menu' }, entry(icons.pay, 'Mark as transfer between my accounts', { last: null, run: () => { over.close(); save({ category: 'Transfer' }, { category: b.changed && b.changed !== 'rule' ? b.category : null }); } })));
   };
+  const said = remarks(b, (now) => { b = { ...b, ...now }; return refresh(now); });
   const show = () => {
     const editable = b.category !== null && (b.kind === 'expense' || b.kind === 'income'); const open = b.category === 'Uncategorized';
     const first = editable && open && b.guesses.length > 0 && choice(() => dialog);
@@ -394,6 +398,7 @@ const openBooking = once(async (id) => {
         thing ? entry(icons.bookings, `All ${thing.name} trades`, { href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, run: leave })
           : b.samePayee > 1 && entry(icons.bookings, [`All ${b.samePayee} transactions`, h('span', { class: 'small quiet' }, `${b.sameYear} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)],
             { href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, run: leave })),
+      said.node,
       past && h('section', { class: 'past' },
         h('h3', null, b.kind === 'income' ? 'Income over time' : 'Cost over time', h('span', { class: 'small quiet' }, EVERY[past.every])),
         h('dl', { class: 'facts' }, [['Last 12 months', past.lastYear], [`Since ${monthName(past.since)}`, past.total]].map(([name, value]) => h('div', null, h('dt', null, name), h('dd', null, cents(value))))),

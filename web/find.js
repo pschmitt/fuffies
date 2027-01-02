@@ -42,7 +42,7 @@ export function find() {
 
   const list = h('ul', { id: 'found', role: 'listbox', 'aria-label': 'Results' });
   const input = h('input', {
-    type: 'search', placeholder: 'Pages, accounts, contacts, categories, transactions', 'aria-label': 'Search', autocomplete: 'off', spellcheck: 'false',
+    type: 'search', placeholder: 'Pages, accounts, contacts, transactions', 'aria-label': 'Search', autocomplete: 'off', spellcheck: 'false',
     role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'found', 'aria-autocomplete': 'list',
     oninput: () => { at = 0; bookings = []; paint(); clearTimeout(timer); control.abort(); timer = setTimeout(search, 120); },
     onkeydown: (event) => {

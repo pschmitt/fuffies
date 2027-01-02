@@ -40,6 +40,7 @@ def document(base, shared_category):
         "property": {**listing, "description": "day and value"},
         "match": {"type": ["object", "null"], "description": "category, account, text, low, high"}}
     booking = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
+    remark = {"name": "comment", "in": "path", "required": True, "schema": {"type": "integer"}}
     logo = {"type": "string", "description": "a domain, none, or empty to look for one"}
     contact = {"name": {"type": "string"}, "kind": {"type": "string", "enum": ["company", "person", "own"]},
                "logo": logo, "matches": {"type": "array", "items": {"type": "object", "properties": {
@@ -92,6 +93,7 @@ def document(base, shared_category):
                 query("contact", "integer", "id of a contact"),
                 query("name", about="words in the name of the other side"),
                 query("since", about="first day, like 2026-01-31"), query("until", about="last day"),
+                query("commented", about="1 for transactions with comments only"),
                 query("min", "number", "smallest amount, without its sign"), query("max", "number", "largest amount"),
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),
@@ -102,6 +104,12 @@ def document(base, shared_category):
                                  "Transfer marks money between your own accounts"},
                     "always": {"type": "boolean", "description": "also for every booking with this name"},
                     "before": {"type": "object", "description": "the answer to a change for all; undoes it"}})},
+            "/bookings/{id}/comments": path("Comment on a transaction", booking, method="post", body={
+                "text": {"type": "string"}}),
+            "/bookings/{id}/comments/{comment}": {
+                **path("Change a comment of your own", booking, remark, method="put", body={
+                    "text": {"type": "string"}}),
+                **path("Delete a comment of your own", booking, remark, method="delete")},
             "/bookings.csv": path("The same search as a table, all rows", month, query("q"), query("category")),
             "/accounts/{id}/statements": path(
                 "The bank's files for a period of an account, and the formats Fuffies can make itself",

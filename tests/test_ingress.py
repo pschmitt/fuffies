@@ -21,8 +21,8 @@ def test_person_and_page_inside_home_assistant(app):
     with TestClient(app, client=("172.30.32.2", 1)) as client:
         me = client.get("/api/v1/me", headers=WHO).json()
         assert me["server"] == client.get("/api/v1/me", headers=WHO).json()["server"] != ""
-        assert me | {"version": 0, "server": 0} == {
-            "server": 0, "name": "Kim", "icon": None, "version": 0, "writes": True, "ingress": True}
+        assert me | {"version": 0, "server": 0, "author": 0} == {
+            "server": 0, "author": 0, "name": "Kim", "icon": None, "version": 0, "writes": True, "ingress": True}
         page = client.get("/plan", headers=WHO)
         assert f'data-base="{BASE}"' in page.text and f'src="{BASE}/s/' in page.text and "manifest" not in page.text
         assert "frame-ancestors 'self'" in page.headers["content-security-policy"]

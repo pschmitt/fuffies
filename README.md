@@ -50,6 +50,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   or the bank's own file. See [Statements](docs/statements.md).
 - **Bills**: the invoice of a payment opens next to it, found in the emails of your
   [Bichon](https://github.com/rustmailer/bichon) archive.
+- **Comments**: write notes on a transaction, with name and time. The search finds
+  their text, and they are in the CSV export.
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.

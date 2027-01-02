@@ -123,7 +123,7 @@ export function row(b, withDay) {
     icon(title, b.traded ? b.traded.icon : b.icon, '', b.cash && icons.cash),
     h('span', { class: 'who' }, title),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
-    h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, extra && `, including ${cents(Math.abs(b.counts[extra]))} of ${extra === 'spent' ? 'costs' : 'income'}`, b.shared && ', shared', b.pending && ', pending'));
+    h('span', { class: 'what' }, b.comments && h('span', { class: 'said', title: b.comments.at(-1).text }, glyph(icons.comment), h('span', { class: 'hidden' }, `${count(b.comments.length, 'comment')}. `), b.comments.length > 1 && h('span', { 'aria-hidden': 'true' }, b.comments.length)), open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, extra && `, including ${cents(Math.abs(b.counts[extra]))} of ${extra === 'spent' ? 'costs' : 'income'}`, b.shared && ', shared', b.pending && ', pending'));
   node.says = JSON.stringify(b);
   return node;
 }

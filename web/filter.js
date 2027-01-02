@@ -1,6 +1,6 @@
 // The filters of the transactions: when, how much, who, what.
 import { amountOf, call, count, dayNear, euros, h } from './lib.js';
-import { field, figureField, problem, sheet } from './ui.js';
+import { field, figureField, problem, sheet, toggle } from './ui.js';
 import { icons } from './art.js';
 import { accountOption, categoryOption, option, pairs, select } from './select.js';
 
@@ -45,6 +45,7 @@ export async function openFilter(params, categories, change) {
   const kind = select({ id: 'kind' }, pairs([['', 'All types'], ...['spent', 'earned', 'shared', 'invest', 'transfer'].map((k) => [k, TYPES[k]])], { '': icons.bookings, spent: icons.receipt, earned: icons.month, shared: icons.people, invest: icons.wealth, transfer: icons.refresh }), kinds ?? '');
   const account = select({ id: 'account' }, [option('', 'All accounts', icons.wallet), ...accounts.map((a) => accountOption(a))], params.get('account') ?? '');
   const scope = select({ id: 'scope' }, pairs([['', 'Personal and shared'], ['own', 'Personal'], ['shared', 'Shared']]), params.get('scope') ?? '');
+  const commented = h('input', { type: 'checkbox', id: 'commented', checked: params.get('commented') === '1' });
   const figure = (input) => { const n = input.value.trim() ? amountOf(input.value) : NaN; return Number.isNaN(n) ? null : String(n); };
 
   const wanted = () => {
@@ -54,7 +55,7 @@ export async function openFilter(params, categories, change) {
     // A whole month keeps its short address, which the chart above the list knows.
     const whole = month && a === first('since') && b === first('until') && !params.get('since') && !params.get('until');
     return { month: whole ? month : null, since: whole ? null : a, until: whole ? null : b, min: x, max: y, name: name.value.trim(), category: category.value === 'open' ? null : category.value,
-      open: category.value === 'open' ? '1' : null, kind: kind.value, account: account.value, scope: scope.value };
+      open: category.value === 'open' ? '1' : null, commented: commented.checked ? '1' : null, kind: kind.value, account: account.value, scope: scope.value };
   };
   const go = h('button', { class: 'go' }, 'Show transactions');
   let asked = 0; let timer;
@@ -77,8 +78,9 @@ export async function openFilter(params, categories, change) {
     h('fieldset', null, h('legend', null, 'Amount'), h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { class: 'hidden', for: 'how' }, 'Compare the amount'), how), fields)),
     field('Name', name),
     h('div', { class: 'two' }, field('Category', category), field('Type', kind), field('Account', account), field('Personal or shared', scope)),
+    toggle('Only with comments', commented),
     h('div', { class: 'buttons' }, go, h('button', { type: 'button', class: 'plain', onclick: () => {
-      [since, until, low, high, name].forEach((input) => { input.value = ''; }); [how, category, kind, account, scope].forEach((one) => { one.value = ''; }); look(); tell();
+      [since, until, low, high, name].forEach((input) => { input.value = ''; }); [how, category, kind, account, scope].forEach((one) => { one.value = ''; }); commented.checked = false; look(); tell();
     } }, 'Reset')));
   const dialog = sheet('Filter', form);
   look(); tell();

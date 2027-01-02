@@ -123,6 +123,12 @@ def test_copy_for_a_device_without_a_connection(client):  # noqa: F811
     assert len(copy["bookings"]) == listed["total"]
     assert [b["id"] for b in copy["bookings"][:500]] == [b["id"] for b in listed["bookings"]]
     assert copy["wealth"][-1] == client.get(f"{API}/wealth").json()[-1]
+    # Regular payments keep their chart.
+    assert len(copy["regular"]) > 3
+    for series in copy["regular"]:
+        history = client.get(f"{API}/bookings/{series['ids'][-1]}").json()["history"]
+        assert history["every"] == series["every"]
+        assert [p["id"] for p in history["payments"]] == series["ids"]
 
 
 def test_what_you_hold_has_a_name(client):  # noqa: F811

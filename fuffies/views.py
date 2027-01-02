@@ -41,6 +41,7 @@ class Decisions:
     accounts: dict = field(default_factory=dict)  # ledger account -> name, logo, picture
     loans: list = field(default_factory=list)  # {"id", "terms"}; see loans.py
     refused: list = field(default_factory=list)  # (bill, booking) that do not belong together
+    comments: list = field(default_factory=list)  # {"id", "booking", "text", "by", "author", "at", "edited"}
     count_property: bool = False  # property minus loans counts in what the user owns
 
 
@@ -123,6 +124,17 @@ class Views:
     def names_of(self, booking):
         """Every id a booking has had: a choice made while it was provisional stays."""
         return [booking.id, *(booking.was or "").split(), *(self.live.was.get(booking.id) or "").split()]
+
+    @cached_property
+    def comments(self):
+        """{id of a booking: its comments, oldest first}, also those from when it was provisional."""
+        said, out = {c["booking"] for c in self.decided.comments}, {}
+        if not said:
+            return out
+        now = {i: b.id for b in self.bookings for i in self.names_of(b) if i in said}
+        for c in self.decided.comments:
+            out.setdefault(now.get(c["booking"]), []).append({k: v for k, v in c.items() if k != "booking"})
+        return out
 
     @cached_property
     def payments(self):
@@ -576,12 +588,14 @@ class Views:
             "category": category, "categoryName": self.category_name(category) if category else None,
             "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()},
+            **({"comments": said} if (said := self.comments.get(b.id)) else {}),
             **({"route": route} if (route := self.route(b)) else {}),
             **({"traded": traded} if (traded := self.traded(b)) else {}),
             **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
 
     def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,
-             contact=None, since=None, until=None, least=None, most=None, name=""):
+             contact=None, since=None, until=None, least=None, most=None, name="",
+             commented=False):
         words, named = text.lower().split(), name.lower().split()
         for b in self.by_month.get(month, ()) if month else self.bookings:
             if scope and b.shared != (scope == "shared"):
@@ -599,6 +613,8 @@ class Views:
                 continue
             if named and not self.is_named(b, named):
                 continue
+            if commented and b.id not in self.comments:
+                continue
             if only_open and not self.is_open(b):
                 continue
             if category == SHARED_CATEGORY:
@@ -610,7 +626,8 @@ class Views:
                 amount = f"{abs(b.amount):.2f}"
                 known = who["name"] if who else ""
                 traded = " ".join(map(self.name_held, b.units)) if b.kind == "invest" else ""
-                hay = f"{b.payee} {known} {traded} {b.note} {amount} {amount.replace('.', ',')}".lower()
+                said = " ".join(c["text"] for c in self.comments.get(b.id, ()))
+                hay = f"{b.payee} {known} {traded} {b.note} {said} {amount} {amount.replace('.', ',')}".lower()
                 if not all(word in hay or self.means(word, b) for word in words):
                     continue
             yield b
@@ -667,7 +684,8 @@ class Views:
             bookings.append(self.as_json(b) | ({"parts": parts} if len(parts) > 1 else {}))
         return {"month": self.month, "bookings": bookings, "overviews": {m: self.overview(m) for m in listed},
                 "plan": self.plan(), "accounts": self.accounts(), "wealth": self.wealth(self.first_month),
-                "categories": self.categories(), "loans": loans.listed(self)}
+                "categories": self.categories(), "loans": loans.listed(self),
+                "regular": self.regular()}
 
     def overview(self, month):
         """Everything the first screen needs, in one answer."""
@@ -685,12 +703,12 @@ class Views:
         out = io.StringIO()
         rows = csv.writer(out)
         rows.writerow(["date", "amount", "currency", "payee", "note", "kind", "category", "shared", "accounts", "id",
-                       "bank_name"])
+                       "bank_name", "comments"])
         for b in self.find(**filters):
             name = self.name_of(b) if b.payee or b.id in self.contacts else ""
             rows.writerow([b.day, f"{b.amount:.2f}", BASE, safe(name), safe(b.note), b.kind,
                            self.main_category(b) or "", "yes" if b.shared else "", " ".join(b.accounts), b.id,
-                           safe(b.payee)])
+                           safe(b.payee), safe("\n".join(c["text"] for c in self.comments.get(b.id, ())))])
         return out.getvalue()
 
     def same_payee(self, booking):
@@ -737,6 +755,16 @@ class Views:
     @cached_property
     def guesser(self):
         return Guess(self.bookings, self.main_category)
+
+    def regular(self):
+        """Every series of regular payments, for a device without the server: how often, and the ids."""
+        groups = {}
+        for b in sorted(self.bookings, key=lambda b: (b.day, b.order)):
+            contact, key = self.contacts.get(b.id), payee_key(b.payee)
+            if b.amount and b.kind in ("expense", "income", "shared") and (contact or key):
+                groups.setdefault((b.kind, b.shared, contact["id"] if contact else key), []).append(b)
+        return [{"every": every, "ids": [b.id for b in found]}
+                for group in groups.values() for every, found, _ in rhythms(group)]
 
     def history(self, b, same):
         """What a regular payment cost each time, None if this one is not regular."""

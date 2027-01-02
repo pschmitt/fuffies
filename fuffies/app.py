@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import os
 import re
+import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -173,7 +174,8 @@ def filters(request):
             "most": sum_of(request, "max"), "name": q.get("name", "")[:100], "text": q.get("q", "")[:100],
             "month": month_of(request), "category": q.get("category"),
             "account": q.get("account"), "scope": q.get("scope"), "kind": q.get("kind"),
-            "contact": number(request, "contact", None, 0, 10**9), "only_open": q.get("open") == "1"}
+            "contact": number(request, "contact", None, 0, 10**9), "only_open": q.get("open") == "1",
+            "commented": q.get("commented") == "1"}
 
 
 def get_bookings(request, views):
@@ -345,6 +347,44 @@ async def patch_booking(request):
     views = await state.current()
     # `before` undoes a rule for several names at once.
     return JSONResponse({**views.as_json(views.by_id[booking.id]), **({"before": before} if before else {})})
+
+
+def author_of(request):
+    """Tells people apart without giving away how they sign in."""
+    who = request.scope["fuffies.subject"] or f"name:{request.scope['fuffies.user']}"
+    return hashlib.sha256(f"comments:{who}".encode()).hexdigest()[:16]
+
+
+def comment_from(data):
+    text = data.get("text")
+    text = re.sub(r"[^\S\n]+", " ", text.replace("\r\n", "\n")).strip() if isinstance(text, str) else ""
+    if not text or len(text) > 2000:
+        raise Problem(400, "a comment needs 1 to 2000 characters")
+    return text
+
+
+async def comments(request):
+    """Writes, changes or deletes a comment. Only who wrote it can change it."""
+    state, author = request.app.state.data, author_of(request)
+    booking = (await state.current()).booking(request.path_params["id"])
+    if booking is None:
+        raise Problem(404, "transaction not found")
+    if request.method == "POST":
+        data = await body_of(request)
+        made = data.get("at")  # of a deleted one that comes back
+        made = float(made) if type(made) in (int, float) and 0 < made <= time.time() else None
+        state.store.add_comment(booking.id, comment_from(data), request.scope["fuffies.user"], author, made)
+    else:
+        number = request.path_params["comment"]
+        found = next((c for c in (await state.current()).comments.get(booking.id, ()) if c["id"] == number), None)
+        if found is None:
+            raise Problem(404, "comment not found")
+        if found["author"] != author:
+            raise Problem(403, "only its author can change a comment")
+        text = None if request.method == "DELETE" else comment_from(await body_of(request))
+        state.store.change_comment(number, text)
+    views = await state.current()
+    return JSONResponse({**views.as_json(views.by_id[booking.id]), "comments": views.comments.get(booking.id, [])})
 
 
 def euros(value, what, optional=False):
@@ -804,7 +844,7 @@ async def me(request):
     return JSONResponse({"name": request.scope["fuffies.user"], "version": __version__,
                          "server": request.app.state.data.store.server(),
                          "icon": f"/api/v1/pictures/{picture}" if picture else None,
-                         "writes": right != "read", "ingress": bool(ingress(request))})
+                         "author": author_of(request), "writes": right != "read", "ingress": bool(ingress(request))})
 
 
 async def health(request):
@@ -999,6 +1039,8 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/bookings/months", cached(get_trend)),
         Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
         Route(f"{api}/bookings/{{id}}", cached(get_booking)),
+        Route(f"{api}/bookings/{{id}}/comments", comments, methods=["POST"]),
+        Route(f"{api}/bookings/{{id}}/comments/{{comment:int}}", comments, methods=["PUT", "DELETE"]),
         Route(f"{api}/bookings.csv", get_table),
         Route(f"{api}/accounts/{{id}}/statements", get_statements),
         Route(f"{api}/accounts/{{id}}/statement.{{format}}", get_statement),

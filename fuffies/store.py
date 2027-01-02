@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS limits (category TEXT PRIMARY KEY, amount REAL NOT NU
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, target REAL NOT NULL, account TEXT, due TEXT);
 CREATE TABLE IF NOT EXISTS refused (bill TEXT NOT NULL, booking TEXT NOT NULL, PRIMARY KEY (bill, booking));
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY, booking TEXT NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL, author TEXT NOT NULL,
+  made REAL NOT NULL, edited REAL);
 CREATE TABLE IF NOT EXISTS loans (id INTEGER PRIMARY KEY, terms TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recipients (iban TEXT PRIMARY KEY, name TEXT NOT NULL, used REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
@@ -122,12 +125,28 @@ class Store:
                          allowance=float(allowance) if allowance else None, contacts=self.contacts(),
                          accounts=self.looks(), loans=self.loans(),
                          refused=self._read("SELECT bill, booking FROM refused"),
-                         count_property=self.setting("countProperty") == "1")
+                         comments=self.comments(), count_property=self.setting("countProperty") == "1")
 
     def refuse_bill(self, bill, booking, refused):
         """The user says whether a bill belongs to a payment."""
         self._write("INSERT OR REPLACE INTO refused VALUES (?, ?)" if refused
                     else "DELETE FROM refused WHERE bill = ? AND booking = ?", bill, booking)
+
+    def comments(self):
+        columns = ("id", "booking", "text", "by", "author", "at", "edited")
+        rows = self._read("SELECT id, booking, text, name, author, made, edited FROM comments ORDER BY made, id")
+        return [dict(zip(columns, row, strict=True)) for row in rows]
+
+    def add_comment(self, booking, text, name, author, made=None):
+        return self._write("INSERT INTO comments (booking, text, name, author, made) VALUES (?, ?, ?, ?, ?)",
+                           booking, text, name, author, made or time.time())
+
+    def change_comment(self, number, text):
+        """None deletes it."""
+        if text is None:
+            self._write("DELETE FROM comments WHERE id = ?", number)
+        else:
+            self._write("UPDATE comments SET text = ?, edited = ? WHERE id = ?", text, time.time(), number)
 
     def limits(self):
         return dict(self._read("SELECT category, amount FROM limits"))
