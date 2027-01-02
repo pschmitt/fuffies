@@ -621,7 +621,7 @@ dialog .field { min-width: 0; }
 }
 
 /* --- comments --- */
-.said { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; color: var(--ink); }
+.said { display: inline-flex; align-items: center; vertical-align: middle; gap: 3px; margin-right: 6px; color: var(--ink); }
 .said .glyph { margin: 0; }
 .remarks { margin: 20px 0; }
 .remarks ul { list-style: none; margin: 0 0 12px; padding: 0; }
@@ -635,3 +635,10 @@ dialog .field { min-width: 0; }
 .writer .buttons { display: none; margin-top: 10px; }
 .writer.busy .buttons { display: flex; }
 
+/* --- linked transactions --- */
+.linked ul, .linkable ul { list-style: none; margin: 0; padding: 0; }
+.linked li { display: flex; align-items: center; gap: 4px; }
+.linked .row { flex: 1; min-width: 0; }
+.linked .icon .glyph { margin: 0; color: var(--quiet); }
+.linkable .find { margin: 12px 0; }
+.linkable .found { min-height: 320px; }

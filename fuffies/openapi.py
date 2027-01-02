@@ -40,6 +40,7 @@ def document(base, shared_category):
         "property": {**listing, "description": "day and value"},
         "match": {"type": ["object", "null"], "description": "category, account, text, low, high"}}
     booking = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
+    other = {"name": "other", "in": "path", "required": True, "schema": {"type": "string"}}
     remark = {"name": "comment", "in": "path", "required": True, "schema": {"type": "integer"}}
     logo = {"type": "string", "description": "a domain, none, or empty to look for one"}
     contact = {"name": {"type": "string"}, "kind": {"type": "string", "enum": ["company", "person", "own"]},
@@ -104,6 +105,11 @@ def document(base, shared_category):
                                  "Transfer marks money between your own accounts"},
                     "always": {"type": "boolean", "description": "also for every booking with this name"},
                     "before": {"type": "object", "description": "the answer to a change for all; undoes it"}})},
+            "/bookings/{id}/links": path("Transactions that may belong to this one. `links` of a transaction has those "
+                                         "that do", booking),
+            "/bookings/{id}/links/{other}": {
+                **path("Link two transactions", booking, other, method="put"),
+                **path("Separate them", booking, other, method="delete")},
             "/bookings/{id}/comments": path("Comment on a transaction", booking, method="post", body={
                 "text": {"type": "string"}}),
             "/bookings/{id}/comments/{comment}": {

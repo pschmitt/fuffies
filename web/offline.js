@@ -111,7 +111,8 @@ local.read = async (path) => {
     const name = (one) => (one.contact ? `contact ${one.contact}` : one.payee.toLowerCase());
     const same = b.payee || b.contact ? copy.bookings.filter((one) => one.kind === b.kind && name(one) === name(b)) : [b];
     const year = same.filter((one) => one.date.slice(0, 4) === b.date.slice(0, 4));
-    return { ...changed(b), accountList, samePayee: same.length, sameYear: year.length, sameYearSum: sum(year), guesses: [], splits: [], bills: [], history: history(b) };
+    return { ...changed(b), accountList, samePayee: same.length, sameYear: year.length, sameYearSum: sum(year), guesses: [], splits: [], bills: [], history: history(b),
+      links: (b.linked || []).map((id) => copy.bookings.find((one) => one.id === id)).filter(Boolean).map(changed) };
   }
   const loan = /^\/loans\/(\d+)(\/schedule)?$/.exec(pathname);
   if (loan) {

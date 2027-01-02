@@ -7,6 +7,7 @@ import {
 import { openBill } from './bill.js';
 import { contactOf, contactsView } from './contacts.js';
 import { remarks } from './comments.js';
+import { linkTo, linksPart } from './links.js';
 import { openFilter, spans, sums, TYPES } from './filter.js';
 import { find } from './find.js';
 import { icon, setMe } from './icon.js';
@@ -395,9 +396,11 @@ const openBooking = once(async (id) => {
         b.bills?.map((bill) => entry(icons.receipt, [b.bills.length > 1 ? bill.name : 'Bill', h('span', { class: 'small quiet' }, `${bill.from}, ${dayNear(bill.date)}`)], { now: 'View', run: () => openBill(bill, b, (now) => { b = { ...b, ...now }; show(); }) })),
         b.changed === 'own' && entry(icons.pay, 'This is not a transfer', { last: null, run: () => save({ category: null }) }),
         !thing && b.kind !== 'opening' && entry(icons.people, b.contact ? 'Edit contact' : 'Create contact', { run: () => { leave(); contactOf(b); } }),
+        b.kind !== 'opening' && entry(icons.link, 'Link transaction', { run: () => linkTo(b, (now) => { b = { ...b, ...now }; show(); return refresh(now); }) }),
         thing ? entry(icons.bookings, `All ${thing.name} trades`, { href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, run: leave })
           : b.samePayee > 1 && entry(icons.bookings, [`All ${b.samePayee} transactions`, h('span', { class: 'small quiet' }, `${b.sameYear} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)],
             { href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, run: leave })),
+      linksPart(b, leave, (now) => { b = { ...b, ...now }; show(); return refresh(now); }),
       said.node,
       past && h('section', { class: 'past' },
         h('h3', null, b.kind === 'income' ? 'Income over time' : 'Cost over time', h('span', { class: 'small quiet' }, EVERY[past.every])),

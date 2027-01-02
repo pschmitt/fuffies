@@ -15,6 +15,7 @@ from . import loans
 from .bills import Payment, assign
 from .contacts import Book, match_key
 from .ledger import BASE, CASH, UNCATEGORISED, ZERO, Ledger, Split, humanise, is_shared, spaced
+from .links import funded, likely
 from .logos import could_be_person, payees
 from .names import by_bank, is_cash, plain_name
 from .patterns import Guess, add_months, payee_key, recurring, rhythms
@@ -42,6 +43,7 @@ class Decisions:
     loans: list = field(default_factory=list)  # {"id", "terms"}; see loans.py
     refused: list = field(default_factory=list)  # (bill, booking) that do not belong together
     comments: list = field(default_factory=list)  # {"id", "booking", "text", "by", "author", "at", "edited"}
+    links: list = field(default_factory=list)  # (booking, booking, whether they belong together)
     count_property: bool = False  # property minus loans counts in what the user owns
 
 
@@ -137,6 +139,39 @@ class Views:
         return out
 
     @cached_property
+    def funds(self):
+        """{money that came in for a purchase: the purchase}, like the debit of a bank for PayPal."""
+        return {money.id: bought for bought, money in funded(self.bookings)}
+
+    @cached_property
+    def links(self):
+        """{booking: {linked booking: whether the user linked them}}."""
+        said = {i for one, other, _ in self.decided.links for i in (one, other)}
+        now = {i: b.id for b in self.bookings for i in self.names_of(b) if i in said} if said else {}
+        pairs = {frozenset((money, bought.id)): False for money, bought in self.funds.items()}
+        for one, other, joined in self.decided.links:
+            both = frozenset((now.get(one), now.get(other)))
+            if None in both or len(both) < 2:
+                continue  # gone, or one booking by now
+            if joined:
+                pairs[both] = True
+            else:
+                pairs.pop(both, None)
+        out = defaultdict(dict)
+        for (one, other), by_user in pairs.items():
+            out[one][other] = out[other][one] = by_user
+        return dict(out)
+
+    def linked(self, b):
+        """Oldest first."""
+        found = [(self.by_id[i], by_user) for i, by_user in self.links.get(b.id, {}).items()]
+        return [{**self.as_json(x), "byUser": by_user}
+                for x, by_user in sorted(found, key=lambda f: (f[0].day, f[0].order))]
+
+    def likely_links(self, b):
+        return [self.as_json(x) for x in likely(b, self.bookings, self.links.get(b.id, ()))]
+
+    @cached_property
     def payments(self):
         """What was paid to others, for finding the bills."""
         out = []
@@ -170,7 +205,11 @@ class Views:
             return contact["name"]
         if booking.id in self.cash:
             return "Cash withdrawal"
-        return plain_name(booking.payee) or plain_name(booking.note) or "No name"
+        name = plain_name(booking.payee) or plain_name(booking.note)
+        if not name and booking.own:  # only the purchase says what the money is for
+            bought = self.funds.get(booking.id)
+            return f"Top-up for {self.name_of(bought)}" if bought else "Top-up" if booking.amount > 0 else "Withdrawal"
+        return name or "No name"
 
     def _apply(self, booking):
         contact = self.book.find(booking.payee or booking.note, self.iban_of(booking))
@@ -589,6 +628,7 @@ class Views:
             "changed": self.origin.get(b.id), "pending": b.pending, "own": b.own, "was": self.names_of(b)[1:],
             "units": {c: float(n) for c, n in b.units.items()},
             **({"comments": said} if (said := self.comments.get(b.id)) else {}),
+            **({"linked": list(ids)} if (ids := self.links.get(b.id)) else {}),
             **({"route": route} if (route := self.route(b)) else {}),
             **({"traded": traded} if (traded := self.traded(b)) else {}),
             **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
@@ -792,7 +832,7 @@ class Views:
                 "sameYearSum": euro(total(x.amount for x in year)),
                 "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
                 if self.is_open(b) else [],
-                "history": self.history(b, same), "bills": self.bills_of(b),
+                "history": self.history(b, same), "bills": self.bills_of(b), "links": self.linked(b),
                 "movable": b.kind in ("expense", "income") and len(b.splits) == 1,
                 "splits": [{"kind": s.kind, "category": s.category, "name": self.category_name(s.category),
                             "amount": euro(s.amount)} for s in b.splits]}

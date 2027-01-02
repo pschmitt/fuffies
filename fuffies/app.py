@@ -387,6 +387,31 @@ async def comments(request):
     return JSONResponse({**views.as_json(views.by_id[booking.id]), "comments": views.comments.get(booking.id, [])})
 
 
+def get_likely_links(request, views):
+    booking = views.booking(request.path_params["id"])
+    if booking is None:
+        raise Problem(404, "transaction not found")
+    return {"bookings": views.likely_links(booking)}
+
+
+async def change_link(request):
+    """Links two transactions, or separates them."""
+    state = request.app.state.data
+    views = await state.current()
+    one, other = (views.booking(request.path_params[name]) for name in ("id", "other"))
+    if one is None or other is None:
+        raise Problem(404, "transaction not found")
+    if one is other:
+        raise Problem(400, "a transaction cannot be linked to itself")
+    joined = request.method == "PUT"
+    found = other.id == getattr(views.funds.get(one.id), "id", "") or one.id == getattr(
+        views.funds.get(other.id), "id", "")
+    # What Fuffies finds by itself needs no word from the user.
+    state.store.set_link(views.names_of(one), views.names_of(other), None if joined == found else joined)
+    views = await state.current()
+    return JSONResponse(views.details(views.by_id[one.id]))
+
+
 def euros(value, what, optional=False):
     if value is None and optional:
         return None
@@ -1039,6 +1064,8 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/bookings/months", cached(get_trend)),
         Route(f"{api}/bookings/{{id}}", patch_booking, methods=["PATCH"]),
         Route(f"{api}/bookings/{{id}}", cached(get_booking)),
+        Route(f"{api}/bookings/{{id}}/links", cached(get_likely_links)),
+        Route(f"{api}/bookings/{{id}}/links/{{other}}", change_link, methods=["PUT", "DELETE"]),
         Route(f"{api}/bookings/{{id}}/comments", comments, methods=["POST"]),
         Route(f"{api}/bookings/{{id}}/comments/{{comment:int}}", comments, methods=["PUT", "DELETE"]),
         Route(f"{api}/bookings.csv", get_table),

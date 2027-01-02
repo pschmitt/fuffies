@@ -28,6 +28,7 @@ export const icons = {
   sources: icon('<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M3.5 14v4a2.5 2.5 0 002.5 2.5h12a2.5 2.5 0 002.5-2.5v-4"/>'),
   filter: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   cash: icon('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>'),
+  link: icon('<path d="M10 14a4 4 0 005.7 0l3.1-3.1a4 4 0 00-5.7-5.7L12 6.3M14 10a4 4 0 00-5.7 0l-3.1 3.1a4 4 0 005.7 5.7l1.1-1.1"/>'),
   comment: icon('<path d="M5.5 4.5h13A2.5 2.5 0 0121 7v7.5a2.5 2.5 0 01-2.5 2.5H12l-4.5 4v-4h-2A2.5 2.5 0 013 14.5V7a2.5 2.5 0 012.5-2.5z"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),

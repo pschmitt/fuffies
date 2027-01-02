@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS limits (category TEXT PRIMARY KEY, amount REAL NOT NU
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, target REAL NOT NULL, account TEXT, due TEXT);
 CREATE TABLE IF NOT EXISTS refused (bill TEXT NOT NULL, booking TEXT NOT NULL, PRIMARY KEY (bill, booking));
+CREATE TABLE IF NOT EXISTS related (one TEXT NOT NULL, other TEXT NOT NULL, joined INTEGER NOT NULL,
+  PRIMARY KEY (one, other));
 CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY, booking TEXT NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL, author TEXT NOT NULL,
   made REAL NOT NULL, edited REAL);
@@ -125,7 +127,8 @@ class Store:
                          allowance=float(allowance) if allowance else None, contacts=self.contacts(),
                          accounts=self.looks(), loans=self.loans(),
                          refused=self._read("SELECT bill, booking FROM refused"),
-                         comments=self.comments(), count_property=self.setting("countProperty") == "1")
+                         comments=self.comments(), links=self._read("SELECT one, other, joined FROM related"),
+                         count_property=self.setting("countProperty") == "1")
 
     def refuse_bill(self, bill, booking, refused):
         """The user says whether a bill belongs to a payment."""
@@ -147,6 +150,15 @@ class Store:
             self._write("DELETE FROM comments WHERE id = ?", number)
         else:
             self._write("UPDATE comments SET text = ?, edited = ? WHERE id = ?", text, time.time(), number)
+
+    def set_link(self, ones, others, joined):
+        """`ones` and `others`: every id the two bookings have had, the present one first. None: nothing is said."""
+        with self.together():
+            for one in ones:
+                for other in others:
+                    self._write("DELETE FROM related WHERE one = ? AND other = ?", *sorted((one, other)))
+            if joined is not None:
+                self._write("INSERT INTO related VALUES (?, ?, ?)", *sorted((ones[0], others[0])), int(joined))
 
     def limits(self):
         return dict(self._read("SELECT category, amount FROM limits"))
