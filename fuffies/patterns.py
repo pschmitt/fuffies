@@ -51,6 +51,17 @@ def by_amount(bookings):
     return [sorted(g, key=lambda b: b.day) for g in groups]
 
 
+def rhythms(group):
+    """The regular payments among all with one name, in order of time: (how often, which, is it the whole group)."""
+    rhythm = cadence(group)
+    steady = bool(rhythm and alike(group, .35 if rhythm in ("month", "quarter") else .15))
+    for candidate in ([group] if steady else by_amount(group)):
+        every = cadence(candidate)
+        # In a shop used all the time some amounts repeat by chance.
+        if every is not None and (steady or len(candidate) >= 6 or len(group) <= 4 * len(candidate)):
+            yield every, candidate, steady
+
+
 def recurring(bookings, today):
     """Regular payments and income that are still running, with the day the next one is due."""
     payees = defaultdict(list)
@@ -60,13 +71,7 @@ def recurring(bookings, today):
             payees[b.kind, key].append(b)
     out = []
     for (kind, key), group in payees.items():
-        rhythm = cadence(group)
-        steady = rhythm and alike(group, .35 if rhythm in ("month", "quarter") else .15)
-        for candidate in ([group] if steady else by_amount(group)):
-            every = cadence(candidate)
-            # In a shop used all the time some amounts repeat by chance.
-            if every is None or (not steady and len(candidate) < 6 and len(group) > 4 * len(candidate)):
-                continue
+        for every, candidate, steady in rhythms(group):
             last = candidate[-1]
             _, longest, months, _ = CADENCES[every]
             if today > last.day + timedelta(days=longest + 8):

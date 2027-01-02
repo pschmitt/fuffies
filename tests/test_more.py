@@ -24,6 +24,19 @@ def test_plan_finds_fixed_costs(client):  # noqa: F811
     assert plan["fixed"]["perMonth"] == pytest.approx(890 + 400 + 19.9 + INSTALMENT)
 
 
+def test_a_regular_payment_shows_what_it_cost(client):  # noqa: F811
+    def one(name):
+        found = client.get(f"{API}/bookings", params={"q": name, "limit": 1}).json()["bookings"][0]
+        return found, client.get(f"{API}/bookings/{found['id']}").json()["history"]
+    rent, past = one("Harbour Homes")
+    assert past["every"] == "month" and past["count"] == len(past["payments"]) > 12
+    assert past["payments"][-1] == {"id": rent["id"], "date": rent["date"], "amount": 890}
+    assert past["total"] == pytest.approx(890 * past["count"]) and past["since"] == past["payments"][0]["date"]
+    assert past["lastYear"] in (890 * 12, 890 * 13)
+    assert one("Example Works")[1]["payments"][-1]["amount"] > 0
+    assert one("Corner Market")[1] is None
+
+
 def test_limits_and_goals(client):  # noqa: F811
     assert client.put(f"{API}/limits/Groceries", json={"limit": 250}).status_code == 204
     assert client.put(f"{API}/limits/Nonsense", json={"limit": 250}).status_code == 404

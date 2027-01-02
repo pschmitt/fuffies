@@ -34,9 +34,9 @@ export const table = (caption, head, rows) => h('details', null,
     h('tbody', null, rows.map(([first, ...rest]) => h('tr', null, h('th', { scope: 'row' }, first), rest.map((cell) => h('td', null, cell)))))));
 
 /** What a line says at one point, above the chart where no finger covers it. It stays there until another point is chosen:
-    a tap or a finger along the chart, the mouse over it, or the arrows, one point at a time.
+    a tap or a finger along the chart, the mouse over it, or the arrows, one point at a time. A line marks it, or `chose(n)` does.
     `xs`: where the points are; `dots(n)`: [y, color]; `tell(n)`: when, how much, and more. */
-export function reader({ width, height, base, xs, start = xs.length - 1, dots, tell, unit }) {
+export function reader({ width, height, base, xs, start = xs.length - 1, dots = () => [], chose, tell, unit }) {
   let chosen = start; let now; let down = null;
   const when = h('span', { class: 'small quiet' }); const value = h('b'); const more = h('div', { class: 'key' });
   const arrow = (name, art, by) => h('button', { class: 'icon', type: 'button', 'aria-label': `${name} ${unit}`, art, onclick: () => { chosen = now + by; set(chosen); } });
@@ -48,6 +48,7 @@ export function reader({ width, height, base, xs, start = xs.length - 1, dots, t
     now = n;
     line.setAttribute('x1', xs[n]); line.setAttribute('x2', xs[n]);
     dots(n).forEach(([y], i) => { marks[i].setAttribute('cx', xs[n]); marks[i].setAttribute('cy', y); });
+    chose?.(n);
     const [first, second, ...rest] = tell(n);
     when.textContent = first; value.textContent = second; more.replaceChildren(...rest);
     back.disabled = n === 0; next.disabled = n === xs.length - 1;
@@ -65,7 +66,7 @@ export function reader({ width, height, base, xs, start = xs.length - 1, dots, t
   set(start);
   return {
     told: h('div', { class: 'reader' }, back, h('div', { class: 'told', 'aria-live': 'polite' }, when, value), next, more.firstChild && more),
-    marks: [line, marks, s('rect', {
+    marks: [!chose && line, marks, s('rect', {
       x: 0, y: 0, width, height, fill: 'transparent', onpointermove: move, onpointerdown: (event) => { down = { x: event.clientX, y: event.clientY }; },
       onclick: (event) => { chosen = at(event); set(chosen); }, onpointerleave: () => { down = null; set(chosen); },
     })],
@@ -146,6 +147,35 @@ export function wealthChart(width, series) {
     marks));
   return h('figure', null, told, box,
     table(count(series.length, 'month'), ['Month', 'Cash', 'Invested'], [...series].reverse().map((p) => [monthYear(p.month), euros(p.cash), euros(p.invested)])));
+}
+
+/** What a regular payment cost each time. The newest that fit; `id` is the one to start with. */
+export function paymentsChart(width, all, { id, color, name }) {
+  const height = 170; const base = height - 24; const left = 44;
+  const room = Math.floor((width - left) / 6); const at = all.findIndex((p) => p.id === id);
+  const from = Math.max(0, Math.min(all.length - room, at)); const shown = all.slice(from, from + room);
+  const ticks = steps(Math.max(...shown.map((p) => p.amount), 0.01)); const top = ticks.at(-1);
+  const y = (value) => base - (Math.max(value, 0) / top) * (base - 10);
+  const slot = Math.min((width - left) / shown.length, 64); const bar = Math.min(24, slot * 0.66); const xs = shown.map((_, n) => left + slot * (n + 0.5));
+  const bars = shown.map((p, n) => {
+    const head = Math.min(y(p.amount), base - 1); const r = Math.min(4, base - head, bar / 2);
+    return s('path', { class: 'pay', '--c': color, d: `M${xs[n] - bar / 2} ${base}V${head + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}Z` });
+  });
+  const { told, marks } = reader({
+    width, height, base, unit: 'payment', xs, start: at - from,
+    chose: (n) => bars.forEach((node, i) => node.classList.toggle('on', i === n)), tell: (n) => [dayFull(shown[n].date), cents(shown[n].amount)],
+  });
+  // A mark below the bars, where there is room for its words.
+  const gap = Math.ceil(76 / slot); const dated = (n) => n % gap === 0 && (n === 0 || xs[n] < width - 30);
+  const box = h('div', { class: 'chart' }, s('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${count(shown.length, 'payment')} ${name}, the last ${cents(shown.at(-1).amount)}` },
+    ticks.map((value) => [
+      s('line', { class: 'grid', x1: left, x2: width, y1: y(value), y2: y(value) }),
+      s('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, compact(value)),
+    ]), bars,
+    shown.map((p, n) => dated(n) && s('text', { x: n ? xs[n] : xs[n] - bar / 2, y: height - 6, 'text-anchor': n ? 'middle' : 'start' }, monthYear(p.date))),
+    marks));
+  return h('figure', null, told, box, shown.length < all.length && h('p', { class: 'small quiet' }, `The chart shows ${shown.length} of ${all.length} payments.`),
+    table(`Payments ${name}`, ['Date', 'Amount'], [...all].reverse().map((p) => [dayFull(p.date), cents(p.amount)])));
 }
 
 /** Round marks between two values, for a line that need not start at zero. */

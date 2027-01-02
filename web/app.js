@@ -1,5 +1,5 @@
 import { emblem, icons } from './art.js';
-import { monthsChart } from './charts.js';
+import { monthsChart, paymentsChart } from './charts.js';
 import {
   Away, BASE, here, inside, SignedOut,
   asset, call, cents, count, dayFull, dayName, h, load, local, monthName, signed, trade,
@@ -16,7 +16,7 @@ import { planView } from './plan.js';
 import { look, openSettings } from './settings.js';
 import { openStatements } from './statements.js';
 import { sourcesView, takeShared } from './sources.js';
-import { app, backClosed, draw, glyph, KINDS, once, problem, row, sheet, toast, toggle } from './ui.js';
+import { app, backClosed, draw, entry, EVERY, glyph, KINDS, once, problem, row, sheet, toast, toggle } from './ui.js';
 import { firstMonth, wealthView } from './wealth.js';
 
 const root = document.getElementById('app');
@@ -336,42 +336,64 @@ const openBooking = once(async (id) => {
   try {
     [b, categories] = await Promise.all([call(`/bookings/${encodeURIComponent(id)}`), names()]);
   } catch (error) { problem(error); return; } finally { from.forEach((node) => node.removeAttribute('aria-busy')); }
-  const editable = b.category !== null && (b.kind === 'expense' || b.kind === 'income');
-  const always = h('input', { type: 'checkbox', checked: b.samePayee > 1 });
-  const save = async (body, undo) => {
+  const thing = b.traded; const title = thing?.name || b.payee; const body = h('div', { class: 'booking' });
+  const save = async (change, undo) => {
     try {
-      const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-      toast(body.category === 'Transfer' ? 'Marked as a transfer between your accounts.' : undo ? `${now.categoryName}${body.always ? ` for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
+      const now = await call(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: change });
+      b = { ...b, ...now }; show();
+      toast(change.category === 'Transfer' ? 'Marked as a transfer between your accounts.' : undo ? `${now.categoryName}${change.always ? ` for all from ${b.payee}` : ''}.` : 'Undone.', undo && { name: 'Undo', run: () => save({ ...undo, before: now.before }) });
       await refresh(now);
+      if (dialog.open) body.querySelector('.change')?.focus({ preventScroll: true });
     } catch (error) { problem(error); }
   };
-  const pick = (c) => h('button', {
-    class: 'chip with', 'aria-pressed': String(c.id === b.category),
-    onclick: () => {
-      const all = always.checked && b.samePayee > 1;
-      dialog.close();
-      save({ category: c.id, always: all }, { category: b.changed ? b.category : null, always: all || b.changed === 'rule' });
-    },
-  }, glyph(emblem(c.id)), c.name);
-  const thing = b.traded;
-  const dialog = sheet(thing?.name || b.payee,
-    h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
-    h('p', { class: 'note-text quiet' }, dayFull(b.date), h('br'), thing ? trade(thing, true) : b.note !== b.payee && b.note),
-    b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
-    b.own && h('p', { class: 'small quiet' }, b.changed === 'own' ? 'You marked this as a transfer between your accounts, so it is neither income nor spending.' : 'A transfer between your accounts. The other account hasn’t listed it yet.'),
-    b.changed === 'own' && h('div', { class: 'buttons' }, h('button', { class: 'chip', onclick: () => { dialog.close(); save({ category: null }); } }, 'This is not a transfer')),
-    h('p', { class: 'via small quiet' }, b.accountList.flatMap((a, n) => [n > 0 && h('span', null, 'to'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
-    h('p', { class: 'sheet-links' },
-      thing && h('a', { class: 'more', href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, onclick: () => dialog.close() }, `All ${thing.name} trades`),
-      !thing && b.kind !== 'opening' && h('button', { class: 'more', onclick: () => { dialog.close(); contactOf(b); } }, b.contact ? 'Edit contact' : 'Create contact'),
-      !thing && b.sameYear > 1 && h('a', { class: 'small', href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, onclick: () => dialog.close() },
-        `${count(b.sameYear, 'transaction')} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)),
-    editable && h('div', null,
-      b.samePayee > 1 && toggle(`Use for all ${b.samePayee} transactions with this name, and for new ones`, always),
-      b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))],
+  /** The switch for all with this name, and buttons for categories. `over` is the sheet that closes with a choice. */
+  const choice = (over) => {
+    const always = h('input', { type: 'checkbox', checked: b.samePayee > 1 });
+    return {
+      all: b.samePayee > 1 && toggle(`Use for all ${b.samePayee} transactions with this name, and for new ones`, always),
+      pick: (c) => h('button', { class: 'chip with', 'aria-pressed': String(c.id === b.category), onclick: () => {
+        const all = always.checked && b.samePayee > 1;
+        over().close();
+        save({ category: c.id, always: all }, { category: b.changed ? b.category : null, always: all || b.changed === 'rule' });
+      } }, glyph(emblem(c.id)), c.name),
+    };
+  };
+  const likely = (pick) => b.guesses.length > 0 && [h('p', { class: 'small quiet' }, 'Suggested'), h('div', { class: 'pick likely', role: 'group', 'aria-label': 'Suggested categories' }, b.guesses.map(pick))];
+  const choose = () => {
+    const { all, pick } = choice(() => over);
+    const over = sheet('Choose category', all, likely(pick),
       h('div', { class: 'pick', role: 'group', 'aria-label': 'Category' }, categories[b.kind].filter((c) => c.id !== 'Uncategorized' && !b.guesses.some((g) => g.id === c.id)).map(pick)),
-      b.movable && h('div', { class: 'buttons' }, h('button', { class: 'more', onclick: () => { dialog.close(); save({ category: 'Transfer' }, { category: b.changed && b.changed !== 'rule' ? b.category : null }); } }, 'Mark as transfer between my accounts'))));
-  dialog.querySelector('.sheet-top').prepend(icon(thing?.name || b.payee, thing ? thing.icon : b.icon, 'big'));
+      b.movable && h('ul', { class: 'menu' }, entry(icons.pay, 'Mark as transfer between my accounts', { last: null, run: () => { over.close(); save({ category: 'Transfer' }, { category: b.changed && b.changed !== 'rule' ? b.category : null }); } })));
+  };
+  const show = () => {
+    const editable = b.category !== null && (b.kind === 'expense' || b.kind === 'income'); const open = b.category === 'Uncategorized';
+    const first = editable && open && b.guesses.length > 0 && choice(() => dialog);
+    const past = b.history; const chart = past && h('div', { class: 'draw' }); const leave = () => dialog.close();
+    body.replaceChildren(...[
+      h('p', { class: 'sheet-sum wide' }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
+      h('p', { class: 'via quiet' }, h('span', null, dayFull(b.date)), b.accountList.flatMap((a, n) => [h('span', { 'aria-hidden': n ? null : 'true' }, n ? 'to' : '·'), h('span', { class: 'on' }, icon(a.title, a.icon), a.title)])),
+      (thing || (b.note && b.note !== b.payee)) && h('p', { class: 'note-text' }, thing ? trade(thing, true) : b.note),
+      b.bankName && b.bankName !== b.payee && h('p', { class: 'small quiet' }, `Name from the bank: ${b.bankName}`),
+      b.own && h('p', { class: 'small quiet' }, b.changed === 'own' ? 'You marked this as a transfer between your accounts, so it is neither income nor spending.' : 'A transfer between your accounts. The other account hasn’t listed it yet.'),
+      first && h('div', { class: 'first' }, likely(first.pick), first.all),
+      h('ul', { class: 'menu' },
+        editable && h('li', null, h('button', { type: 'button', class: 'change', onclick: choose }, glyph(open ? icons.tag : emblem(b.category)),
+          h('span', { class: 'what' }, h('span', { class: 'small quiet' }, 'Category'), open ? 'None yet' : b.categoryName), h('span', { class: 'pill' }, open ? 'Choose' : 'Change'))),
+        b.changed === 'own' && entry(icons.pay, 'This is not a transfer', { last: null, run: () => save({ category: null }) }),
+        !thing && b.kind !== 'opening' && entry(icons.people, b.contact ? 'Edit contact' : 'Create contact', { run: () => { leave(); contactOf(b); } }),
+        thing ? entry(icons.bookings, `All ${thing.name} trades`, { href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, run: leave })
+          : b.samePayee > 1 && entry(icons.bookings, [`All ${b.samePayee} transactions`, h('span', { class: 'small quiet' }, `${b.sameYear} in ${b.date.slice(0, 4)}, ${signed(b.sameYearSum)} in total`)],
+            { href: b.contact ? `/bookings?contact=${b.contact}` : `/bookings?q=${encodeURIComponent(b.payee)}`, run: leave })),
+      past && h('section', { class: 'past' },
+        h('h3', null, b.kind === 'income' ? 'Income over time' : 'Cost over time', h('span', { class: 'small quiet' }, EVERY[past.every])),
+        h('dl', { class: 'facts' }, [['Last 12 months', past.lastYear], [`Since ${monthName(past.since)}`, past.total]].map(([name, value]) => h('div', null, h('dt', null, name), h('dd', null, cents(value))))),
+        chart),
+    ].filter(Boolean));
+    if (past) draw(chart, (width) => paymentsChart(width, past.payments, { id: b.id, color: b.kind === 'income' ? 'var(--in)' : 'var(--out)', name: b.kind === 'income' ? `from ${title}` : `to ${title}` }));
+  };
+  const dialog = sheet(title, body);
+  dialog.querySelector('.sheet-top').prepend(icon(title, thing ? thing.icon : b.icon, 'big'));
+  show();
 });
 
 /** After a change: the list keeps its place, any other screen loads again. */

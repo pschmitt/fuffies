@@ -16,7 +16,7 @@ from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
 from .logos import could_be_person, payees
 from .names import by_bank, plain_name
-from .patterns import Guess, payee_key, recurring
+from .patterns import Guess, add_months, payee_key, recurring, rhythms
 from .sources.prices import coin_name
 
 NOTE = 50
@@ -676,6 +676,20 @@ class Views:
     def guesser(self):
         return Guess(self.bookings, self.main_category)
 
+    def history(self, b, same):
+        """What a regular payment cost each time, None if this one is not regular."""
+        if b.kind not in ("expense", "income", "shared"):
+            return None
+        group = sorted((x for x in same if x.amount and x.shared == b.shared), key=lambda x: (x.day, x.order))
+        every, found = next(((e, c) for e, c, _ in rhythms(group) if any(x.id == b.id for x in c)), (None, ()))
+        if not found:
+            return None
+        sign, year = 1 if b.kind == "income" else -1, add_months(self.today, -12)
+        return {"every": every, "since": found[0].day.isoformat(), "count": len(found),
+                "total": euro(sign * total(x.amount for x in found)),
+                "lastYear": euro(sign * total(x.amount for x in found if x.day > year)),
+                "payments": [{"id": x.id, "date": x.day.isoformat(), "amount": euro(sign * x.amount)} for x in found]}
+
     def details(self, b):
         same = self.same_payee(b) if payee_key(b.payee) or b.id in self.contacts else [b]
         year = [x for x in same if x.day.year == b.day.year]
@@ -688,6 +702,7 @@ class Views:
                 "sameYearSum": euro(total(x.amount for x in year)),
                 "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
                 if self.is_open(b) else [],
+                "history": self.history(b, same),
                 "movable": b.kind in ("expense", "income") and len(b.splits) == 1,
                 "splits": [{"kind": s.kind, "category": s.category, "name": self.category_name(s.category),
                             "amount": euro(s.amount)} for s in b.splits]}

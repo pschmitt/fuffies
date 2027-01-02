@@ -93,7 +93,7 @@ def document(base, shared_category):
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),
             "/bookings/{id}": {
-                **path("One transaction", booking),
+                **path("One transaction. `history` has every payment, if it is a regular one", booking),
                 **path("Change its category", booking, method="patch", body={
                     "category": {"type": ["string", "null"], "description": "null undoes the change, "
                                  "Transfer marks money between your own accounts"},

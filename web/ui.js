@@ -96,6 +96,7 @@ export const segments = (title, options, value, run) => h('fieldset', { class: '
 /** A line that leads somewhere: what it is, how it stands now. */
 export const entry = (drawn, text, { now, href, run, last = icons.next }) => h('li', null,
   h(href ? 'a' : 'button', { href, type: href ? null : 'button', onclick: run }, glyph(drawn), h('span', { class: 'what' }, text), now && h('span', { class: 'now quiet' }, now), last && h('span', { class: 'glyph last', art: last })));
+export const EVERY = { month: 'monthly', quarter: 'quarterly', half: 'every 6 months', year: 'yearly' };
 export const facts = (rows) => h('dl', { class: 'facts' }, rows.map(([name, value, href]) => h('div', null, h('dt', null, name),
   h('dd', null, href ? h('a', { href, 'aria-label': `${name}: ${euros(value)}. View transactions` }, euros(value)) : euros(value)))));
 /** The figure of a screen, small enough for its digits to fit. */

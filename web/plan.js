@@ -4,9 +4,8 @@ import { monthsChart } from './charts.js';
 import { icon } from './icon.js';
 import { call, cents, count, dayShort, euros, h, monthYear } from './lib.js';
 import { loansPart } from './loans.js';
-import { app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast, way } from './ui.js';
+import { EVERY, app, attempt, big, draw, field, figureField, fold, head, once, sheet, toast, way } from './ui.js';
 
-const EVERY = { month: 'monthly', quarter: 'quarterly', half: 'every 6 months', year: 'yearly' };
 
 function fixedCosts(fixed) {
   const line = (r) => h('li', null, h('a', { href: r.contact ? `/bookings?contact=${r.contact}` : `/bookings?q=${encodeURIComponent(r.payee)}` },

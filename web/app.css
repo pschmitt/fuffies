@@ -360,6 +360,14 @@ dialog::backdrop { background: rgb(21 10 46 / .55); }
 .menu .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .menu .what .small { display: block; font-weight: 400; }
 .menu .now { font-weight: 450; text-align: right; }
+.menu .pill { flex: none; padding: 6px 14px; border-radius: 16px; background: var(--note); color: var(--note-ink); font-size: .9375rem; font-weight: 700; }
+.booking .sheet-sum { margin-top: 12px; }
+.booking .menu { margin: 16px 0; }
+.past h3 { display: flex; align-items: baseline; gap: 10px; }
+.past .facts { margin: 8px 0 12px; justify-content: start; gap: 8px 36px; }
+.past .draw { min-height: 240px; }
+.chart .pay { fill: var(--c); fill-opacity: .4; }
+.chart .pay.on { fill-opacity: 1; }
 .menu .last { color: var(--quiet); font-size: .9375rem; }
 .me { display: grid; justify-items: center; gap: 10px; font-size: 1.125rem; }
 .version { text-align: center; }
