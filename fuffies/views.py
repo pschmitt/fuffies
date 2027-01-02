@@ -12,6 +12,7 @@ from decimal import Decimal
 from functools import cached_property
 
 from . import loans
+from .bills import Payment, assign
 from .contacts import Book, match_key
 from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
 from .logos import could_be_person, payees
@@ -39,6 +40,7 @@ class Decisions:
     contacts: list = field(default_factory=list)
     accounts: dict = field(default_factory=dict)  # ledger account -> name, logo, picture
     loans: list = field(default_factory=list)  # {"id", "terms"}; see loans.py
+    refused: list = field(default_factory=list)  # (bill, booking) that do not belong together
     count_property: bool = False  # property minus loans counts in what the user owns
 
 
@@ -87,7 +89,8 @@ def cost_now(units, cost, now, price):
 
 class Views:
     def __init__(self, ledger: Ledger, decided: Decisions | None = None, live: Live | None = None, today=None,
-                 logos=None):
+                 logos=None, bills=()):
+        self.all_bills = bills
         self.ledger, self.decided, self.live = ledger, decided or Decisions(), live or Live()
         self.today = today or date.today()
         self.month = self.today.strftime("%Y-%m")
@@ -119,6 +122,31 @@ class Views:
     def names_of(self, booking):
         """Every id a booking has had: a choice made while it was provisional stays."""
         return [booking.id, *(booking.was or "").split(), *(self.live.was.get(booking.id) or "").split()]
+
+    @cached_property
+    def payments(self):
+        """What was paid to others, for finding the bills."""
+        out = []
+        for b in self.bookings:
+            if b.kind == "expense" and b.amount < 0:
+                names = {b.payee, b.note if not b.payee else "", self.name_of(b)} - {"", "No name"}
+                out.append(Payment(b.id, b.day, round(-b.amount * 100), tuple(names)))
+        return out
+
+    @cached_property
+    def bills(self):
+        refused = set(self.decided.refused)
+        if refused:  # said about a payment while it was provisional
+            wanted = {i for _, i in refused}
+            now = {i: b.id for b in self.bookings for i in self.names_of(b) if i in wanted}
+            refused = {(bill, now.get(i, i)) for bill, i in refused}
+        return assign(self.all_bills, self.payments, refused)
+
+    def bills_of(self, b):
+        """The bills of a payment. Of two files with one name the later one counts."""
+        found = {x["name"]: x for x in sorted(self.bills.get(b.id, ()), key=lambda x: x["day"])}
+        return [{"id": x["id"], "name": x["name"], "pages": x["pages"], "date": x["day"],
+                 "from": x["sender_name"] or x["sender"]} for x in found.values()]
 
     def iban_of(self, booking):
         return booking.iban or self.live.ibans.get(booking.id, "")
@@ -702,7 +730,7 @@ class Views:
                 "sameYearSum": euro(total(x.amount for x in year)),
                 "guesses": [{"id": c, "name": self.category_name(c)} for c in self.guesser.best(b) if c in known]
                 if self.is_open(b) else [],
-                "history": self.history(b, same),
+                "history": self.history(b, same), "bills": self.bills_of(b),
                 "movable": b.kind in ("expense", "income") and len(b.splits) == 1,
                 "splits": [{"kind": s.kind, "category": s.category, "name": self.category_name(s.category),
                             "amount": euro(s.amount)} for s in b.splits]}

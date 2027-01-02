@@ -248,6 +248,7 @@ statement twice, or once as PDF and once as CSV, adds nothing twice.
 | `folder` | statements in a folder |
 | `mail` | statements attached to emails, over IMAP, read-only |
 | `bichon` | statements attached to emails in a [Bichon](https://github.com/rustmailer/bichon) archive, only from the senders you name |
+| `bills` | the bills for your payments, from the PDF files attached to emails in a Bichon archive |
 | `browser` | the export on a bank's website, through a browser-daemon |
 | `woob` | accounts at BoursoBank or LCL, through [Woob](https://woob.tech), if it is installed |
 | `bitcoin` | addresses and extended public keys, through an Esplora server |

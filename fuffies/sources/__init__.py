@@ -80,11 +80,23 @@ class Paper:
 
 
 @dataclass
+class Bill:
+    """A bill for something that was paid."""
+
+    id: str  # follows from the content
+    name: str
+    pages: int
+    content: bytes
+    about: dict  # day, sender, sender_name, amounts and foreign, see bills.py
+
+
+@dataclass
 class Found:
     statements: list[Statement] = field(default_factory=list)
     wallets: list[Wallet] = field(default_factory=list)
     prices: list[Price] = field(default_factory=list)
     papers: list[Paper] = field(default_factory=list)
+    bills: list[Bill] = field(default_factory=list)
     note: str = ""  # one sentence worth telling, e.g. "The bank wants a new consent on 27 May."
     soon: float | None = None  # minutes until the next run, if there is more to do before the usual time
     missing: str = ""  # what did not come although the rest did, e.g. "The savings account is unavailable."

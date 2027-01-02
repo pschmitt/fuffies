@@ -30,6 +30,7 @@ from .ledger import Ledger
 from .logos import Logos
 from .openapi import document
 from .pay import clean_iban, transfer
+from .pdf import Unreadable, picture_of
 from .pictures import LARGEST as LARGEST_PICTURE
 from .pictures import square
 from .runner import FILES, Runner
@@ -91,7 +92,8 @@ class State:
                         self.overlay = await run_in_threadpool(self.feed.overlay, self.ledger)
                         self.compared, self.hints = compare, {}
                     self.views = await run_in_threadpool(
-                        Views, self.ledger, self.store.decided(), self.overlay.live, logos=self.logos)
+                        Views, self.ledger, self.store.decided(), self.overlay.live, logos=self.logos,
+                        bills=await run_in_threadpool(self.feed.bills))
                     self.key, self.answers = key, {}
         if self.logos.version != self.logos_seen:  # only the icons are new, no number changed
             self.logos_seen, self.answers = self.logos.version, {}
@@ -239,6 +241,45 @@ async def get_original(request):
     name, content = found
     kind = "application/pdf" if content.startswith(b"%PDF") else "application/octet-stream"
     return download(name, content, kind)
+
+
+async def bill_of(request):
+    found = await run_in_threadpool(request.app.state.data.feed.bill, request.path_params["id"])
+    if found is None:
+        raise Problem(404, "this bill is not there any more")
+    return found
+
+
+async def get_bill(request):
+    name, content = await bill_of(request)
+    return download(name if name.lower().endswith(".pdf") else f"{name}.pdf", content, "application/pdf")
+
+
+async def get_bill_page(request):
+    _, content = await bill_of(request)
+    try:
+        picture = await run_in_threadpool(picture_of, content, request.path_params["page"])
+    except Unreadable:
+        raise Problem(422, "this page cannot be shown") from None
+    if picture is None:
+        raise Problem(404, "the bill has no such page")
+    return Response(picture, media_type="image/webp", headers={
+        "Cache-Control": "private, max-age=600", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"})
+
+
+async def change_bill(request):
+    state, data = request.app.state.data, await body_of(request)
+    await bill_of(request)
+    booking = (await state.current()).booking(data.get("booking")) if isinstance(data.get("booking"), str) else None
+    if booking is None:
+        raise Problem(404, "transaction not found")
+    if not isinstance(data.get("fits"), bool):
+        raise Problem(400, "fits must be true or false")
+    for name in (await state.current()).names_of(booking):
+        state.store.refuse_bill(request.path_params["id"], name, False)
+    if not data["fits"]:
+        state.store.refuse_bill(request.path_params["id"], booking.id, True)
+    return JSONResponse((await state.current()).details(booking))
 
 
 async def body_of(request):
@@ -945,6 +986,9 @@ def create_app(ledger=None, database=None, auth=None):
         Route(f"{api}/accounts/{{id}}/statements", get_statements),
         Route(f"{api}/accounts/{{id}}/statement.{{format}}", get_statement),
         Route(f"{api}/statements/{{id}}", get_original),
+        Route(f"{api}/bills/{{id}}", change_bill, methods=["PATCH"]),
+        Route(f"{api}/bills/{{id}}", get_bill),
+        Route(f"{api}/bills/{{id}}/pages/{{page:int}}", get_bill_page),
         Route(f"{api}/plan", cached(lambda r, v: v.plan())),
         Route(f"{api}/limits/{{category}}", put_limit, methods=["PUT"]),
         Route(f"{api}/goals", save_goal, methods=["POST"]),

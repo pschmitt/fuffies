@@ -90,7 +90,7 @@ local.read = async (path) => {
   if (pathname.startsWith('/bookings/')) {
     const b = c.bookings.find((one) => one.id === decodeURIComponent(pathname.slice(10)));
     const accountList = b?.accounts.map((id) => { const a = c.accounts.find((one) => one.id === id); return { id, title: a?.title || id, icon: a?.icon }; });
-    return b && { ...changed(b), accountList, samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [], history: null };
+    return b && { ...changed(b), accountList, samePayee: 1, sameYear: 1, sameYearSum: b.amount, guesses: [], splits: [], bills: [], history: null };
   }
   const loan = /^\/loans\/(\d+)(\/schedule)?$/.exec(pathname);
   if (loan) {

@@ -31,9 +31,12 @@ class Bichon(Source):
     )
     transport = None  # for the tests
 
-    def check(self):
+    def _address(self):
         if not re.match(r"https?://[^/\s]", self.config.get("url") or ""):
             raise Failed("The Bichon address is missing or not a valid URL.")
+
+    def check(self):
+        self._address()
         if not senders(self.config):
             raise Failed("Enter at least one sender.")
 

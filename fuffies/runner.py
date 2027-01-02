@@ -21,8 +21,8 @@ log = logging.getLogger("fuffies")
 # Addresses of sources can hold account numbers: they stay out of the log.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 KINDS = {"fints": "FinTS", "enablebanking": "EnableBanking", "homeassistant": "HomeAssistant", "folder": "Folder",
-         "mail": "Mail", "bichon": "Bichon", "browser": "Browser", "woob": "Woob", "bitcoin": "Bitcoin",
-         "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
+         "mail": "Mail", "bichon": "Bichon", "bills": "Bills", "browser": "Browser", "woob": "Woob",
+         "bitcoin": "Bitcoin", "monero": "Monero", "coinbase": "Coinbase", "prices": "Prices"}
 BACK = timedelta(days=400)  # how far a source should look back
 FILES = "files"
 PATIENCE = 6 * 3600  # banks are often away for some hours at night: seconds without a good run before it is a trouble
@@ -87,6 +87,8 @@ class Runner:
             config["redirect_url"] = f"{self.address}/connect"
         if source["kind"] in ("folder", "mail", "bichon"):
             config["reader"] = self.reader
+        if source["kind"] == "bills":
+            config["payments"] = self.state.views.payments if self.state.views else []
         if source["kind"] == "prices":
             coins = {s["currency"] for s in self.feed.streams() if s["wallet"]}
             held = {c for positions in self.state.ledger.positions.values() for c in positions}

@@ -2,8 +2,9 @@ import { emblem, icons } from './art.js';
 import { monthsChart, paymentsChart } from './charts.js';
 import {
   Away, BASE, here, inside, SignedOut,
-  asset, call, cents, count, dayFull, dayName, h, load, local, monthName, signed, trade,
+  asset, call, cents, count, dayFull, dayName, dayNear, h, load, local, monthName, signed, trade,
 } from './lib.js';
+import { openBill } from './bill.js';
 import { contactOf, contactsView } from './contacts.js';
 import { find } from './find.js';
 import { icon, setMe } from './icon.js';
@@ -379,6 +380,7 @@ const openBooking = once(async (id) => {
       h('ul', { class: 'menu' },
         editable && h('li', null, h('button', { type: 'button', class: 'change', onclick: choose }, glyph(open ? icons.tag : emblem(b.category)),
           h('span', { class: 'what' }, h('span', { class: 'small quiet' }, 'Category'), open ? 'None yet' : b.categoryName), h('span', { class: 'pill' }, open ? 'Choose' : 'Change'))),
+        b.bills?.map((bill) => entry(icons.receipt, [b.bills.length > 1 ? bill.name : 'Bill', h('span', { class: 'small quiet' }, `${bill.from}, ${dayNear(bill.date)}`)], { now: 'View', run: () => openBill(bill, b, (now) => { b = { ...b, ...now }; show(); }) })),
         b.changed === 'own' && entry(icons.pay, 'This is not a transfer', { last: null, run: () => save({ category: null }) }),
         !thing && b.kind !== 'opening' && entry(icons.people, b.contact ? 'Edit contact' : 'Create contact', { run: () => { leave(); contactOf(b); } }),
         thing ? entry(icons.bookings, `All ${thing.name} trades`, { href: `/bookings?kind=invest&q=${encodeURIComponent(thing.name)}`, run: leave })

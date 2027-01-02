@@ -39,6 +39,9 @@ CREATE INDEX IF NOT EXISTS rows_of ON rows (source, key);
 CREATE TABLE IF NOT EXISTS papers (
   digest TEXT PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
   since TEXT NOT NULL, until TEXT NOT NULL, content BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS bills (
+  id TEXT PRIMARY KEY, source INTEGER NOT NULL, name TEXT NOT NULL, pages INTEGER NOT NULL, about TEXT NOT NULL,
+  content BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS links (booking TEXT PRIMARY KEY, live TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (currency TEXT NOT NULL, day TEXT NOT NULL, price TEXT NOT NULL,
   PRIMARY KEY (currency, day));
@@ -145,7 +148,7 @@ class Feed:
         self._write(f"UPDATE sources SET {keys} WHERE id = ?", *values.values(), number)  # noqa: S608
 
     def drop_source(self, number):
-        for table in ("rows", "streams", "papers"):
+        for table in ("rows", "streams", "papers", "bills"):
             self._write(f"DELETE FROM {table} WHERE source = ?", number)  # noqa: S608
         self._write("DELETE FROM sources WHERE id = ?", number)
         self.version += 1
@@ -201,6 +204,15 @@ class Feed:
         rows = self._read("SELECT name, content FROM papers WHERE digest = ?", digest)
         return rows[0] if rows else None
 
+    def bills(self):
+        """All bills without their content."""
+        return [{"id": i, "name": name, "pages": pages, **json.loads(about)}
+                for i, name, pages, about in self._read("SELECT id, name, pages, about FROM bills")]
+
+    def bill(self, number):
+        rows = self._read("SELECT name, content FROM bills WHERE id = ?", number)
+        return rows[0] if rows else None
+
     # --- taking in ---------------------------------------------------------
 
     def take(self, source, found, today=None):
@@ -225,6 +237,9 @@ class Feed:
                 self._write("INSERT OR REPLACE INTO papers VALUES (?, ?, ?, ?, ?, ?, ?)",
                             hashlib.sha256(p.content).hexdigest()[:32], source, p.key, p.name, p.since.isoformat(),
                             p.until.isoformat(), p.content)
+            for b in found.bills:
+                self._write("INSERT OR IGNORE INTO bills VALUES (?, ?, ?, ?, ?, ?)",
+                            b.id, source, b.name, b.pages, json.dumps(b.about), b.content)
         self.version += 1
 
     def _stream(self, source, key, name, currency, wallet, balance, balance_day):

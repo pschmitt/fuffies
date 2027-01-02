@@ -545,3 +545,12 @@ dialog .field { min-width: 0; }
 .files .small { overflow-wrap: anywhere; }
 .files a:hover .who { text-decoration: underline; }
 .sheet-links { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+
+/* --- bills --- */
+.paper { width: min(820px, 100vw); }
+.pages { display: grid; gap: 12px; margin: 16px 0; }
+.page { display: block; width: 100%; overflow: auto; border-radius: 12px; background: #fff; cursor: zoom-in; touch-action: pan-x pan-y; }
+.page img { display: block; width: 100%; height: auto; }
+.page.waits { aspect-ratio: 1 / 1.414; background: var(--sunk); }
+.page.near { cursor: zoom-out; }
+.page.near img { width: 250%; max-width: none; }

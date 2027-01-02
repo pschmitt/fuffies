@@ -6,7 +6,7 @@ import { app, attempt, field, glyph, problem, sheet, toast } from './ui.js';
 
 // What stands for a kind of source until its logo is there.
 const DRAWN = {
-  files: icons.upload, folder: icons.folder, mail: icons.mail, bichon: icons.archive, prices: icons.wealth, homeassistant: icons.house,
+  files: icons.upload, folder: icons.folder, mail: icons.mail, bichon: icons.archive, bills: icons.receipt, prices: icons.wealth, homeassistant: icons.house,
   fints: icons.bank, enablebanking: icons.bank, woob: icons.bank, browser: icons.globe, bitcoin: icons.wallet, monero: icons.wallet, coinbase: icons.wallet,
 };
 const face = (kind, name, src, size) => icon(name, src, size, DRAWN[kind] || icons.sources);

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS limits (category TEXT PRIMARY KEY, amount REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, target REAL NOT NULL, account TEXT, due TEXT);
+CREATE TABLE IF NOT EXISTS refused (bill TEXT NOT NULL, booking TEXT NOT NULL, PRIMARY KEY (bill, booking));
 CREATE TABLE IF NOT EXISTS loans (id INTEGER PRIMARY KEY, terms TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recipients (iban TEXT PRIMARY KEY, name TEXT NOT NULL, used REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
@@ -120,7 +121,13 @@ class Store:
         return Decisions(choices=self.choices(), rules=self.rules(), limits=self.limits(), goals=self.goals(),
                          allowance=float(allowance) if allowance else None, contacts=self.contacts(),
                          accounts=self.looks(), loans=self.loans(),
+                         refused=self._read("SELECT bill, booking FROM refused"),
                          count_property=self.setting("countProperty") == "1")
+
+    def refuse_bill(self, bill, booking, refused):
+        """The user says whether a bill belongs to a payment."""
+        self._write("INSERT OR REPLACE INTO refused VALUES (?, ?)" if refused
+                    else "DELETE FROM refused WHERE bill = ? AND booking = ?", bill, booking)
 
     def limits(self):
         return dict(self._read("SELECT category, amount FROM limits"))
