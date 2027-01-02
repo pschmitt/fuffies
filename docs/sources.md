@@ -4,6 +4,9 @@ The ledger stays the source of truth and is never written. Whatever else knows
 about your money is shown next to it, marked as not final, until the ledger has
 it.
 
+You manage them under Settings, Data sources. Each source is a card, and the accounts
+it brings in are listed inside it.
+
 ## How duplicates are avoided
 
 Fuffies compares every list with the ledger, transaction by transaction: same account,

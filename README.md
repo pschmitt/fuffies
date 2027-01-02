@@ -48,6 +48,8 @@ yours as a pile. All amounts are exact, nothing is rounded to fifties.
   its balances; an AI of your choice can help with scans.
 - **Statements on demand**: any account and period as PDF, CSV, CAMT.053, OFX or QIF,
   or the bank's own file. See [Statements](docs/statements.md).
+- **Bills**: the invoice of a payment opens next to it, found in the emails of your
+  [Bichon](https://github.com/rustmailer/bichon) archive.
 - **Transfers**: a GiroCode that your banking app scans; Fuffies moves no money.
 - **Shared accounts**: kept apart from your own money.
 - **Wealth**: cash, shares and coins month by month.
