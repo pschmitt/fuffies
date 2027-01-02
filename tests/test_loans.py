@@ -232,6 +232,7 @@ def test_loans_over_http(client):  # noqa: F811
     assert client.get(f"{API}/overview").json()["own"] == own
     assert client.patch(f"{API}/settings", json={"countProperty": True}).json()["countProperty"]
     assert client.get(f"{API}/overview").json()["own"] == pytest.approx(own + answer["equity"], abs=.01)
+    assert client.get(f"{API}/overview").json()["money"] == own  # a loan takes no banknotes away
 
     day = add_months(TODAY, 6).isoformat()
     tried = client.get(f"{API}/loans/{number}/what-if", params={"kind": "extra", "day": day, "amount": 5000})

@@ -1,5 +1,6 @@
 import json
 import time
+from dataclasses import replace
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
@@ -227,3 +228,35 @@ def test_money_back_has_a_category(client):
     one = client.get("/api/v1/bookings?category=Salary").json()["bookings"][0]["id"]
     now = client.patch(f"/api/v1/bookings/{one}", json={"category": "Reimbursements"}).json()
     assert (now["kind"], now["categoryName"]) == ("income", "Reimbursements")
+
+
+def test_cash_withdrawals(client):
+    views = client.app.state.data.views
+    some = next(b for b in views.bookings if b.kind == "expense" and len(b.splits) == 1 and b.payee)
+    taken = replace(some, id="cash-1", payee="RETRAIT DAB 0512 PINEWOOD", note="", splits=[
+        replace(some.splits[0], category="Uncategorized")])
+    views.ledger.bookings.append(taken)
+    fresh = Views(views.ledger, views.decided, today=views.today)
+    shown = fresh.as_json(fresh.by_id["cash-1"])
+    assert (shown["payee"], shown["category"], shown["categoryName"], shown["cash"], shown["icon"]) == (
+        "Cash withdrawal", "CashWithdrawals", "Cash withdrawals", True, None)
+    loose = replace(taken, id="cash-2", kind="unmatched", splits=[], accounts=taken.accounts[:1])
+    views.ledger.bookings.append(loose)
+    fresh = Views(views.ledger, views.decided, today=views.today)
+    assert fresh.by_id["cash-2"].kind == "expense" and fresh.by_id["cash-2"].splits[0].amount == -loose.amount
+
+
+def test_filters(client):
+    def ask(query):
+        answer = client.get(f"/api/v1/bookings?limit=500&{query}")
+        return answer.json()["bookings"] if answer.status_code == 200 else answer.status_code
+    everything = ask("")
+    day, amount = everything[5]["date"], abs(everything[5]["amount"])
+    assert {b["date"] for b in ask(f"since={day}&until={day}")} == {day}
+    same = ask(f"min={amount}&max={amount}")
+    assert same and all(abs(b["amount"]) == amount for b in same)
+    assert all(abs(b["amount"]) >= 500 for b in ask("min=500"))
+    assert all(abs(b["amount"]) <= 20 for b in ask("max=20"))
+    assert {b["payee"] for b in ask("name=harbour")} == {b["payee"] for b in ask("q=harbour")}
+    assert ask("name=harbour&since=2100-01-01") == []
+    assert ask("since=yesterday") == 400 and ask("min=-5") == 400 and ask("max=many") == 400

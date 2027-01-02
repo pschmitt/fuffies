@@ -72,6 +72,9 @@ def spaced(name):
     return re.sub(r"\b(?:Pay Pal|Bourso Bank)\b", lambda m: m[0].replace(" ", ""), text)
 
 
+CASH = "CashWithdrawals"  # a category every ledger gets
+
+
 def is_shared(account):
     return account.split(":")[1:2] == [JOINT]
 
@@ -201,8 +204,8 @@ class Ledger:
     def __init__(self, path):
         raw = dump(path)
         self.errors, self.files = raw["errors"], raw["files"]
-        # Money back from somebody is common, and no ledger of a bank export has an account for it.
-        self.categories = {"expense": set(), "income": {"Reimbursements"}}
+        # Both are common, and no ledger of a bank export has an account for them.
+        self.categories = {"expense": {CASH}, "income": {"Reimbursements"}}
         for account in raw["opened"]:
             root = account.partition(":")[0]
             if root in ("Expenses", "Income"):

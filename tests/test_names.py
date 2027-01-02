@@ -3,7 +3,7 @@
 import pytest
 
 from fuffies.logos import could_be_person, famous
-from fuffies.names import by_bank, payment_kind, plain_name
+from fuffies.names import by_bank, is_cash, payment_kind, plain_name
 
 
 @pytest.mark.parametrize("name, plain", [
@@ -43,3 +43,24 @@ def test_people_stay_private(name, kind, person):
 def test_payments_to_the_bank_itself():
     assert by_bank("PRET IMMOBILIER ECH 05/12/26") and by_bank("COTISATION MENSUELLE CARTE 1234")
     assert not by_bank("Pret a Manger") and not by_bank("Corner Market")
+
+
+@pytest.mark.parametrize("text", [
+    "RETRAIT DAB 0512 PINEWOOD CARTE 12345678", "CARTE X1234 RETRAIT DAB 05/12 10H00",
+    "CB RETRAIT DU 05/12/26 FERNBANK",
+    "RET DAB PINEWOOD RETRAIT DU 051226", "Auszahlung GAA GA NR12345678", "Geldautomat Fernbank//Pinewood/DE",
+    "ASHFORD BARGELDAUSZAHLUNG 05.12", "Retrait Visa Classic Ref. : B1", "123456 CB****1234 ATM 123 Pinewood"])
+def test_cash_from_a_machine(text):
+    assert is_cash("Somebody", text) and is_cash(text, "")
+
+
+@pytest.mark.parametrize("text", [
+    "Retrait sur compte client ROBIN EXAMPLE", "General Card Withdrawal", "FRAIS SUR CASH", "Cash reward allocation",
+    "CARTE 05/12/26 SumUp *Currys Ga CB*1234", "Cash Dividend for ISIN XX00", "Atmosphere Bar"])
+def test_what_only_sounds_like_cash(text):
+    assert not is_cash(text, "")
+
+
+def test_the_closing_of_an_account_is_short():
+    long = "Saldo der Abschlussposten QM - Support 12345 Pinewood Kontoabschluss 4. Quartal 26 4,0 % Habenzinsen"
+    assert plain_name(long) == "Saldo der Abschlussposten" and by_bank(long)

@@ -38,7 +38,7 @@ function spending(sum) {
     items.length ? h('div', { class: 'spend' }, fold(items, 9, ['smaller one', 'smaller ones'])) : h('p', { class: 'empty' }, 'No spending yet.'));
 }
 
-export function monthView({ summary: sum, months, recent, own }) {
+export function monthView({ summary: sum, months, recent, money = 0 }) {
   const bare = !recent.length && !own && !months.some((m) => m.spent || m.income); // nothing in the ledger yet
   const over = sum.left < 0;
   const month = (by) => { const target = shift(sum.month, by); return target === sum.today.slice(0, 7) ? '/' : `/?month=${target}`; };
@@ -72,7 +72,7 @@ export function monthView({ summary: sum, months, recent, own }) {
         h('p', { class: 'big wide' }, euros(sum.shared.balance)),
         facts([['Spent', sum.shared.spent, list('kind=spent', 'shared')], ['You paid in', sum.shared.youPaidIn, list('kind=shared')], ['Others paid in', sum.shared.othersPaidIn, list('kind=earned', 'shared')]]),
         h('a', { class: 'more', href: `/bookings?month=${sum.month}&scope=shared` }, 'View transactions')),
-      own >= sum.note && h('section', { class: 'at-pile' }, head('Your net worth in fuffies', h('a', { class: 'more', href: '/wealth' }, euros(own))), pile(own, sum.note)),
+      money >= sum.note && h('section', { class: 'at-pile' }, head('Your money in fuffies', h('a', { class: 'more', href: '/wealth' }, euros(money))), pile(money, sum.note)),
       h('section', { class: 'at-year' }, head('Last 12 months'), chart)));
   return { view: [view], draw: () => draw(chart, (width) => monthsChart(width, months, sum.month, (m) => { app.go(`/?month=${m}`); scrollTo(0, 0); })) };
 }

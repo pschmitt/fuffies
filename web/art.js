@@ -26,6 +26,8 @@ export const icons = {
   pay: icon('<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>'),
   settings: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   sources: icon('<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M3.5 14v4a2.5 2.5 0 002.5 2.5h12a2.5 2.5 0 002.5-2.5v-4"/>'),
+  filter: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  cash: icon('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
   back: icon('<path d="M14.5 5l-7 7 7 7"/>'),
@@ -80,6 +82,7 @@ export const icons = {
 
 // Everybody names categories as they like: the first word that fits decides.
 const EMBLEMS = [
+  [/cash|bargeld|withdraw|retrait/i, 'cash'],
   [/grocer|supermark|lebensmittel|courses/i, 'basket'],
   [/restaurant|dining|eating|takeaway|caf[eé]|coffee|food/i, 'fork'],
   [/health|drug|pharma|medic|doctor|gesund|sant[eé]/i, 'cross'],

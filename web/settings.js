@@ -108,6 +108,7 @@ export async function openSettings(categories = () => call('/categories')) {
   const menu = h('ul', { class: 'menu' });
   const show = () => menu.replaceChildren(
     entry(icons.wallet, 'Monthly budget', { now: data.allowance ? euros(data.allowance) : 'Your income', run: () => openBudget(data.allowance, (value) => { data.allowance = value; show(); }) }),
+    entry(icons.sources, 'Data sources', { now: app.needs ? count(app.needs, 'needs', 'need') + ' attention' : 'Banks, files, email', href: '/sources', run: () => dialog.close() }),
     entry(icons.people, 'Contacts and icons', { href: '/contacts', run: () => dialog.close() }),
     entry(icons.tag, 'Category rules', { now: String(rules.length), run: () => openRules(rules, names, (now) => { rules = now; show(); }) }),
     entry(icons.key, 'API access', { now: count(tokens.length, 'token'), run: () => openAccess(tokens, show) }));

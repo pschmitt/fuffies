@@ -14,9 +14,9 @@ from functools import cached_property
 from . import loans
 from .bills import Payment, assign
 from .contacts import Book, match_key
-from .ledger import BASE, UNCATEGORISED, ZERO, Ledger, humanise, is_shared, spaced
+from .ledger import BASE, CASH, UNCATEGORISED, ZERO, Ledger, Split, humanise, is_shared, spaced
 from .logos import could_be_person, payees
-from .names import by_bank, plain_name
+from .names import by_bank, is_cash, plain_name
 from .patterns import Guess, add_months, payee_key, recurring, rhythms
 from .sources.prices import coin_name
 
@@ -95,6 +95,7 @@ class Views:
         self.today = today or date.today()
         self.month = self.today.strftime("%Y-%m")
         self.origin, self.contacts = {}, {}  # by booking
+        self.cash = set()  # banknotes from a machine
         self.moved = {}  # what a booking was before the user called it a transfer
         self.book = Book(self.decided.contacts, self.decided.accounts, logos)
         listed = [b for b in ledger.bookings if b.id not in self.live.settled]
@@ -153,12 +154,18 @@ class Views:
 
     def name_of(self, booking):
         contact = self.contacts.get(booking.id)
-        return contact["name"] if contact else plain_name(booking.payee) or booking.note or "No name"
+        if contact:
+            return contact["name"]
+        if booking.id in self.cash:
+            return "Cash withdrawal"
+        return plain_name(booking.payee) or plain_name(booking.note) or "No name"
 
     def _apply(self, booking):
         contact = self.book.find(booking.payee or booking.note, self.iban_of(booking))
         if contact:
             self.contacts[booking.id] = contact
+        if booking.amount < 0 and booking.kind in ("expense", "unmatched") and is_cash(booking.payee, booking.note):
+            booking = self._withdrawn(booking)
         if booking.kind not in ("expense", "income") or not booking.splits:
             return booking
         chosen = next((self.decided.choices[i] for i in self.names_of(booking) if i in self.decided.choices), None)
@@ -173,6 +180,17 @@ class Views:
         self.origin[booking.id] = "you" if chosen else "rule"
         main = max((s for s in booking.splits if s.kind == booking.kind), key=lambda s: abs(s.amount))
         return replace(booking, splits=[replace(s, category=category) if s is main else s for s in booking.splits])
+
+    def _withdrawn(self, booking):
+        """Money from a cash machine is spent: nobody tells where the banknotes go."""
+        if booking.kind == "unmatched" and not booking.own and len(booking.accounts) == 1:
+            split = Split("expense", booking.shared, CASH, -booking.amount)
+            booking = replace(booking, kind="expense", splits=[split])
+        elif booking.kind == "expense" and len(booking.splits) == 1 and booking.splits[0].category == UNCATEGORISED:
+            booking = replace(booking, splits=[replace(booking.splits[0], category=CASH)])
+        if booking.kind == "expense":
+            self.cash.add(booking.id)
+        return booking
 
     # --- one month ---------------------------------------------------------
 
@@ -392,11 +410,15 @@ class Views:
             month = shift(month, 1)
         return series
 
+    def money(self):
+        """Cash and investments of the user alone, today. A loan does not make it less."""
+        now = self.wealth(self.month)[-1]
+        return euro(Decimal(str(now["cash"])) + Decimal(str(now["invested"])))
+
     def own(self):
         """Everything that is the user's alone, today."""
-        now = self.wealth(self.month)[-1]
         more = loans.own_equity(self) if self.decided.count_property else ZERO
-        return euro(Decimal(str(now["cash"])) + Decimal(str(now["invested"])) + more)
+        return euro(Decimal(str(self.money())) + more)
 
     def wallet_value(self, wallet, month=None):
         """`wallet.days` holds (day, units) whenever the balance changed."""
@@ -461,11 +483,12 @@ class Views:
         """The other side of a booking. `bankName` is what the bank calls it."""
         contact, name = self.contacts.get(b.id), self.name_of(b)
         return {"payee": name, "bankName": b.payee, "contact": contact["id"] if contact else None,
-                "icon": self.book.icon(b.payee, contact) or self.bank_icon(b, contact)}
+                **({"cash": True, "icon": None} if b.id in self.cash and not contact else
+                   {"icon": self.book.icon(b.payee, contact) or self.bank_icon(b, contact)})}
 
     def bank_icon(self, b, contact):
         """A loan or a fee is paid to the bank itself."""
-        own = not contact and b.accounts and by_bank(b.payee)
+        own = not contact and b.accounts and by_bank(b.payee or b.note)
         return self.look(b.accounts[0])["icon"] if own else None
 
     def contact_list(self):
@@ -558,8 +581,8 @@ class Views:
             **({"counts": {k: euro(n) for k, n in counts.items()}} if mixed else {})}
 
     def find(self, *, text="", month=None, category=None, account=None, scope=None, kind=None, only_open=False,
-             contact=None):
-        words = text.lower().split()
+             contact=None, since=None, until=None, least=None, most=None, name=""):
+        words, named = text.lower().split(), name.lower().split()
         for b in self.by_month.get(month, ()) if month else self.bookings:
             if scope and b.shared != (scope == "shared"):
                 continue
@@ -569,6 +592,12 @@ class Views:
             if contact is not None and (who is None or who["id"] != contact):
                 continue
             if account and account not in b.accounts:
+                continue
+            if (since and b.day < since) or (until and b.day > until):
+                continue
+            if (least is not None and abs(b.amount) < least) or (most is not None and abs(b.amount) > most):
+                continue
+            if named and not self.is_named(b, named):
                 continue
             if only_open and not self.is_open(b):
                 continue
@@ -585,6 +614,11 @@ class Views:
                 if not all(word in hay or self.means(word, b) for word in words):
                     continue
             yield b
+
+    def is_named(self, b, words):
+        """Whether all words are in the name of the other side, as shown or as the bank writes it."""
+        names = f"{self.name_of(b)} {b.payee} {' '.join(map(self.name_held, b.units)) if b.kind == 'invest' else ''}"
+        return all(word in names.lower() for word in words)
 
     def means(self, word, b):
         """Whether a searched word is the booking's day, month, year or the start of a word in its category."""
@@ -638,7 +672,7 @@ class Views:
     def overview(self, month):
         """Everything the first screen needs, in one answer."""
         return {"summary": self.summary(month), "months": self.months(12, month),
-                "recent": self.search(month=month, limit=8)["bookings"], "own": self.own()}
+                "recent": self.search(month=month, limit=8)["bookings"], "own": self.own(), "money": self.money()}
 
     def booking(self, name):
         """By its id, or by one it had while it was provisional."""

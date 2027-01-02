@@ -52,11 +52,15 @@ const counted = (b, kind) => Math.round((b.counts ? b.counts[kind] : COUNTS[kind
 function search(c, q) {
   const words = (q.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const [month, account, scope, kind, category, contact] = ['month', 'account', 'scope', 'kind', 'category', 'contact'].map((key) => q.get(key));
+  const [since, until, least, most] = ['since', 'until', 'min', 'max'].map((key) => q.get(key)); const named = (q.get('name') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const titles = Object.fromEntries([...c.categories.expense, ...c.categories.income].map((one) => [one.id, one.name.toLowerCase().split(/\s+/)]));
   const found = c.bookings.map(changed).filter((b) => {
     const parts = b.parts || [b.category];
     if ((month && !b.date.startsWith(month)) || (scope && b.shared !== (scope === 'shared')) || (kind && !(kind in COUNTS ? counted(b, kind) : b.kind === kind))) return false;
     if (account && !b.accounts.includes(account)) return false;
+    if ((since && b.date < since) || (until && b.date > until)) return false;
+    if ((least && Math.abs(b.amount) < Number(least)) || (most && Math.abs(b.amount) > Number(most))) return false;
+    if (named.length && !named.every((word) => `${b.payee} ${b.bankName || ''} ${b.traded?.name || ''}`.toLowerCase().includes(word))) return false;
     if (contact && b.contact !== Number(contact)) return false;
     if (q.get('open') === '1' && !(['expense', 'income'].includes(b.kind) && parts.includes('Uncategorized'))) return false;
     if (category && !(category === 'SharedAccount' ? b.kind === 'shared' : parts.includes(category))) return false;

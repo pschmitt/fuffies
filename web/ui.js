@@ -120,7 +120,7 @@ export function row(b, withDay) {
   const what = b.route ? way(b.route) : b.traded ? trade(b.traded) : b.categoryName && !open ? b.categoryName : KINDS[b.own ? 'transfer' : b.kind];
   const extra = b.counts && (b.counts.spent && !['expense', 'shared'].includes(b.kind) ? 'spent' : 'earned');
   const node = h('button', { class: 'row', 'data-id': b.id, onclick: () => app.openBooking(b.id) },
-    icon(title, b.traded ? b.traded.icon : b.icon),
+    icon(title, b.traded ? b.traded.icon : b.icon, '', b.cash && icons.cash),
     h('span', { class: 'who' }, title),
     h('span', { class: `sum${b.amount > 0 && b.kind !== 'transfer' ? ' plus' : ''}` }, b.kind === 'transfer' ? cents(b.amount) : signed(b.amount)),
     h('span', { class: 'what' }, open ? h('span', { class: 'open' }, 'Choose a category') : what, withDay && `, ${dayShort(b.date)}`, extra && `, including ${cents(Math.abs(b.counts[extra]))} of ${extra === 'spent' ? 'costs' : 'income'}`, b.shared && ', shared', b.pending && ', pending'));

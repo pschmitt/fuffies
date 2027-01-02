@@ -371,6 +371,7 @@ tui ups valve viator visa vivid wise wolt zara zurich
 
 # Their logos reach the edge without a ground of their own, so the app leaves some room around them.
 TIGHT = frozenset("""
+home-assistant.io
 1password.com adidas.com airbnb.com albertheijn.nl aldi.com apple.com backblaze.com binance.com bitcoin.org
 blablacar.com booking.com bp.com budni.de burgerking.com burton.com bvg.de cloudflare.com comdirect.de
 congstar.de conrad.de consorsbank.de costacoffee.com creditmutuel.fr denns-biomarkt.de digitalocean.com

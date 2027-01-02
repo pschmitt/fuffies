@@ -21,18 +21,28 @@ OWN = re.compile(
     r"|int[eé]r[eê]ts\s+(?:d[eé]biteurs|cr[eé]diteurs|\d)|kontof[uü]hrung\w*|kontoabschluss|entgeltabschluss|zinsabschluss"
     r"|darlehens?(?:rate|zinsen)|kontoabrechnung|abschluss|rechnungsabschluss|zinsen|kapitalertrags?steuer"
     r"|solidarit[aä]tszuschlag|(?:loan|mortgage) (?:payment|instalment)|account fee|debit interest)\b", re.IGNORECASE)
+# Banknotes from a machine or a counter.
+CASH = re.compile(
+    r"^(?:carte\s+x\d+\s+)?(?:cb\s+)?retrait\s+(?:dab|visa|mastercard|carte|du)\b|\bret\s+dab\b|^auszahlung\s+gaa\b"
+    r"|\b(?:geldautomat|geldausgabeautomat|bargeldauszahlung|bargeldabhebung|bargeldbezug)\b|^barauszahlung\b|\bec-ga\b"
+    r"|^(?:(?:\d{6}\s+)?cb\*+\d+\s+)?atm\b|\b(?:atm|cash)\s+withdrawal\b", re.IGNORECASE)
+CLOSING = re.compile(r"^(saldo der abschlussposten)\b.*", re.IGNORECASE | re.DOTALL)
 DUE = re.compile(r"\s+[eé]ch(?:\.|[eé]ance)?\s+(?:du\s+)?\d\d/\d\d(?:/\d{2,4})?$", re.IGNORECASE)
+
+
+def is_cash(*texts):
+    return any(CASH.search(text) for text in texts)
 
 
 def by_bank(name):
     """The other side of this payment is the bank of the account."""
-    return bool(OWN.match(name))
+    return bool(OWN.match(name) or CLOSING.match(name))
 
 
 @lru_cache(50_000)
 def plain_name(name):
     """“VIR SEPA PINEWOOD BANK” is Pinewood Bank. What would leave no name stays as it is."""
-    found = FRONT.match(name)
+    name, found = CLOSING.sub(r"\1", name), FRONT.match(name)
     if not found:
         return DUE.sub("", name)
     rest = BACK.sub("", name[found.end():]).strip(" -,")

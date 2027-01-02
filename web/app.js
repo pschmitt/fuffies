@@ -6,6 +6,7 @@ import {
 } from './lib.js';
 import { openBill } from './bill.js';
 import { contactOf, contactsView } from './contacts.js';
+import { openFilter, spans, sums, TYPES } from './filter.js';
 import { find } from './find.js';
 import { icon, setMe } from './icon.js';
 import { loanView } from './loans.js';
@@ -39,9 +40,8 @@ function frame() {
       h('a', { class: 'brand wide', href: '/' }, h('img', { src: asset('icons/logo.svg'), alt: '', width: 40, height: 40 }), 'Fuffies'),
       tabs,
       h('button', { class: 'icon', 'aria-label': 'Search', title: 'Search (Ctrl K)', art: icons.search, onclick: () => find() }),
-      h('a', { class: 'icon', 'aria-label': 'Data sources', title: 'Data sources', href: '/sources', art: icons.sources }),
       h('button', { class: 'icon', 'aria-label': 'New transfer', title: 'New transfer', art: icons.pay, onclick: () => openPay() }),
-      h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
+      h('button', { class: 'icon to-settings', 'aria-label': 'Settings', title: 'Settings', art: icons.settings, onclick: once(() => openSettings(names)) })),
     note, trouble, main);
   mind();
 }
@@ -122,13 +122,14 @@ function warn(troubles) {
     h('button', { class: 'icon', 'aria-label': 'Dismiss', title: 'Dismiss', art: icons.close, onclick: () => { sessionStorage.setItem('hushed', what); placeTrouble(); } }));
 }
 
-/** The banner, and a dot on the sources button, while something there needs the user. */
+/** The banner, and a dot on the way to the data sources, while something there needs the user. */
 async function attention() {
   try {
     const { count: open, troubles = [] } = await call('/sources/attention');
     if (!local.away) warn(troubles);
-    const button = document.querySelector('.bar [href$="/sources"]'); if (!button) return;
-    const name = `Data sources${open ? `, ${count(open, 'thing needs', 'things need')} you` : ''}`;
+    app.needs = open;
+    const button = document.querySelector('.bar .to-settings'); if (!button) return;
+    const name = `Settings${open ? `, ${count(open, 'data source needs', 'data sources need')} your attention` : ''}`;
     button.classList.toggle('dot', open > 0); button.title = name; button.setAttribute('aria-label', name);
   } catch { /* the page itself says what is wrong */ }
 }
@@ -277,7 +278,8 @@ async function showBookings(params, mine) {
   };
   const change = (key, value) => {
     if (late) address();
-    if (value) params.set(key, value); else params.delete(key);
+    if (key === 'month' && value) { params.delete('since'); params.delete('until'); }
+    Object.entries(typeof key === 'string' ? { [key]: value } : key).forEach(([name, now]) => { if (now) params.set(name, now); else params.delete(name); });
     if (key === 'q') late = setTimeout(address, 400); else address(true);
     chips();
     drawTrend();
@@ -286,7 +288,7 @@ async function showBookings(params, mine) {
   let wantedTrend;
   const drawTrend = async () => {
     if (!params.get('category') && !params.get('contact')) { trend.replaceChildren(); return; }
-    const query = new URLSearchParams(params); query.delete('month'); query.set('count', 12); const asked = String(query); wantedTrend = asked;
+    const query = new URLSearchParams(params); ['month', 'since', 'until'].forEach((name) => query.delete(name)); query.set('count', 12); const asked = String(query); wantedTrend = asked;
     try {
       const found = await call(`/bookings/months?${asked}`);
       if (mine !== visit || asked !== wantedTrend) return;
@@ -297,6 +299,7 @@ async function showBookings(params, mine) {
     } catch (error) { if (error instanceof Away) trend.replaceChildren(); else problem(error); }
   };
   const bar = h('div', { class: 'chips' });
+  const filter = h('button', { type: 'button', class: 'icon filter', title: 'Filter', art: icons.filter, onclick: once(() => openFilter(params, categories, change)) });
   const chip = (name, on, run) => h('button', { class: 'chip', 'aria-pressed': String(on), onclick: run }, name);
   const chips = () => {
     const category = params.get('category'); const month = params.get('month'); const account = params.get('account');
@@ -305,13 +308,18 @@ async function showBookings(params, mine) {
     bar.replaceChildren(...[
       month && chip(monthName(month), true, () => change('month')),
       category && chip(category === 'SharedAccount' ? KINDS.shared : names.find((c) => c.id === category)?.name || category, true, () => change('category')),
-      params.get('kind') && chip({ income: 'Income', earned: 'Income', expense: 'Spent', spent: 'Spent', shared: 'To shared account', invest: 'Invested', transfer: 'Transfers' }[params.get('kind')] || params.get('kind'), true, () => change('kind')),
+      (params.get('since') || params.get('until')) && chip(spans(params), true, () => change({ since: null, until: null })),
+      (params.get('min') || params.get('max')) && chip(sums(params), true, () => change({ min: null, max: null })),
+      params.get('name') && chip(`Name: ${params.get('name')}`, true, () => change('name')),
+      params.get('kind') && chip(TYPES[params.get('kind')] || params.get('kind'), true, () => change('kind')),
       account && chip(titles.account || 'Account', true, () => change('account')),
       params.get('contact') && chip(titles.contact || 'Contact', true, () => change('contact')),
       chip('Uncategorized', params.get('open') === '1', () => change('open', params.get('open') ? null : '1')),
       chip('Personal', params.get('scope') === 'own', () => change('scope', params.get('scope') === 'own' ? null : 'own')),
       chip('Shared', params.get('scope') === 'shared', () => change('scope', params.get('scope') === 'shared' ? null : 'shared')),
     ].filter(Boolean));
+    const set = ['month', 'since', 'min', 'name', 'category', 'kind', 'account', 'contact', 'open', 'scope'].filter((key) => params.get(key) || params.get({ since: 'until', min: 'max' }[key])).length;
+    filter.classList.toggle('set', set > 0); filter.setAttribute('aria-label', set ? `Filter, ${set} active` : 'Filter');
     if (held) ([...bar.children].find((one) => one.textContent === held) || bar.firstChild).focus();
   };
   chips();
@@ -323,7 +331,7 @@ async function showBookings(params, mine) {
       type: 'search', placeholder: 'Search transactions', 'aria-label': 'Search transactions', autocomplete: 'off', value: params.get('q') || '',
       oninput: (event) => { const { value } = event.target; clearTimeout(timer); timer = setTimeout(() => mine === visit && change('q', value.trim()), 90); },
       onblur: () => late && address(),
-    })),
+    }), filter),
     bar, trend, total, list, end);
   drawTrend();
   new IntersectionObserver((entries) => entries[0].isIntersecting && more(), { rootMargin: '1200px' }).observe(end);
@@ -394,7 +402,7 @@ const openBooking = once(async (id) => {
     if (past) draw(chart, (width) => paymentsChart(width, past.payments, { id: b.id, color: b.kind === 'income' ? 'var(--in)' : 'var(--out)', name: b.kind === 'income' ? `from ${title}` : `to ${title}` }));
   };
   const dialog = sheet(title, body);
-  dialog.querySelector('.sheet-top').prepend(icon(title, thing ? thing.icon : b.icon, 'big'));
+  dialog.querySelector('.sheet-top').prepend(icon(title, thing ? thing.icon : b.icon, 'big', b.cash && icons.cash));
   show();
 });
 

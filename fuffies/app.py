@@ -10,6 +10,7 @@ import mimetypes
 import os
 import re
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
@@ -124,6 +125,20 @@ def number(request, name, default, low, high):
         raise Problem(400, f"{name} must be a number") from None
 
 
+def day_of(request, name):
+    try:
+        return date.fromisoformat(given) if (given := request.query_params.get(name)) else None
+    except ValueError:
+        raise Problem(400, f"{name} must look like 2026-12-31") from None
+
+
+def sum_of(request, name):
+    given = request.query_params.get(name)
+    if given and not re.fullmatch(r"\d{1,9}(\.\d{1,2})?", given):
+        raise Problem(400, f"{name} must be an amount like 12.50")
+    return Decimal(given) if given else None
+
+
 def cached(compute, slow=False):
     """Answer from memory while nothing changed; 304 when the client has it already."""
     async def endpoint(request: Request):
@@ -154,7 +169,9 @@ def filters(request):
     q = request.query_params
     if q.get("scope") not in (None, "own", "shared"):
         raise Problem(400, "scope must be own or shared")
-    return {"text": q.get("q", "")[:100], "month": month_of(request), "category": q.get("category"),
+    return {"since": day_of(request, "since"), "until": day_of(request, "until"), "least": sum_of(request, "min"),
+            "most": sum_of(request, "max"), "name": q.get("name", "")[:100], "text": q.get("q", "")[:100],
+            "month": month_of(request), "category": q.get("category"),
             "account": q.get("account"), "scope": q.get("scope"), "kind": q.get("kind"),
             "contact": number(request, "contact", None, 0, 10**9), "only_open": q.get("open") == "1"}
 

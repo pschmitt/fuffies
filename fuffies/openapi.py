@@ -90,6 +90,9 @@ def document(base, shared_category):
                 query("account"), query("scope", about="own or shared"),
                 query("kind", about="expense, income, shared, invest, transfer, or all that counts as spent or earned"),
                 query("contact", "integer", "id of a contact"),
+                query("name", about="words in the name of the other side"),
+                query("since", about="first day, like 2026-01-31"), query("until", about="last day"),
+                query("min", "number", "smallest amount, without its sign"), query("max", "number", "largest amount"),
                 query("open", about="1 for bookings without a category"),
                 query("offset", "integer"), query("limit", "integer")),
             "/bookings/{id}": {
